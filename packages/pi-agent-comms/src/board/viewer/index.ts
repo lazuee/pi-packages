@@ -8,12 +8,8 @@ import type {
   ExtensionContext,
 } from "@earendil-works/pi-coding-agent";
 
-import {
-  accessKey,
-  loadConfig,
-  stateDirectory,
-  type ViewerConfig,
-} from "./config.ts";
+import { accessKey, loadConfig, stateDirectory } from "./config.ts";
+import type { ViewerConfig } from "./config.ts";
 import type { ViewSource } from "./contracts.ts";
 import { parseSource } from "./source.ts";
 
@@ -114,7 +110,7 @@ export async function openBoardUrl(
     if (!command) return;
     try {
       const result = await pi.exec(command, [...commandArgs, url], {
-        timeout: 5_000,
+        timeout: 5000,
       });
       if (result.code !== 0) throw new Error("Browser opener failed");
     } catch {

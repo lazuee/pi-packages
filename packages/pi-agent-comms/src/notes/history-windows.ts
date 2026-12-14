@@ -1,12 +1,12 @@
 import { setImmediate } from "node:timers/promises";
 
 import type { SessionEntry } from "@earendil-works/pi-coding-agent";
+
 import {
   encodeCursor,
   sliceCharsToFitBytes,
-} from "@howaboua/agent-comms-core/paging";
-import { MAX_READ_BYTES } from "@howaboua/agent-comms-core/response";
-
+} from "../../vendor/comms/core/dist/paging.mjs";
+import { MAX_READ_BYTES } from "../../vendor/comms/core/dist/response.mjs";
 import { windowDetails } from "./window-message.js";
 
 interface HistoryItem {
@@ -27,7 +27,7 @@ export class HistoryPages {
     const cached =
       this.continuation?.item.deref() === item ? this.continuation : undefined;
     const full = cached?.rendered ?? item.render();
-    const chars = cached?.chars ?? Array.from(full);
+    const chars = cached?.chars ?? [...full];
     const shellBytes = 512;
     const sliced = sliceCharsToFitBytes(
       chars,
@@ -62,7 +62,7 @@ function customHistoryRole(
   entry: Extract<SessionEntry, { type: "custom_message" }>
 ): string {
   // Persisted developer metadata is a wire contract, not a package dependency.
-  const details = entry.details;
+  const { details } = entry;
   const metadata =
     details &&
     typeof details === "object" &&
@@ -132,8 +132,7 @@ export async function historyWindows(
   const retired = new Set(
     entries.slice(0, activeStart).map((entry) => entry.id)
   );
-  const windows = new Map<string, HistoryItem[]>();
-  windows.set(windowId, []);
+  const windows = new Map<string, HistoryItem[]>([[windowId, []]]);
   for (const [position, entry] of entries.entries()) {
     if (position % 512 === 0) {
       await setImmediate();
@@ -152,7 +151,7 @@ export async function historyWindows(
     }
     let item: HistoryItem | undefined;
     if (entry.type === "message") {
-      const message = entry.message;
+      const { message } = entry;
       const call =
         message.role === "assistant"
           ? message.content.find((block) => block.type === "toolCall")
@@ -164,9 +163,8 @@ export async function historyWindows(
             ? call.name
             : undefined;
       const render = () =>
-        !("content" in message)
-          ? JSON.stringify(message)
-          : typeof message.content === "string"
+        "content" in message
+          ? typeof message.content === "string"
             ? message.content
             : message.content
                 .map((block) => {
@@ -181,7 +179,8 @@ export async function historyWindows(
                     return `[image ${block.mimeType}]`;
                   return JSON.stringify(block);
                 })
-                .join("\n");
+                .join("\n")
+          : JSON.stringify(message);
       item = {
         window_id: windowId,
         item_id: entry.id,

@@ -108,7 +108,7 @@ function boardRow(entry: SessionEntry): BoardRow | undefined {
         .filter(Boolean)
         .join(" · ")
         // oxlint-disable-next-line no-control-regex -- Intentionally matches terminal controls or rejects control characters at the boundary.
-        .replace(/[\r\n\t\x00-\x1f\x7f]/g, " "),
+        .replaceAll(/[\r\n\t\u0000-\u001F\u007F]/g, " "),
       detail: () => JSON.stringify(entry.data, null, 2) ?? "",
     };
   }
@@ -119,7 +119,7 @@ function boardRow(entry: SessionEntry): BoardRow | undefined {
       entry.message.customType === BOARD_CATCHUP ||
       entry.message.customType === EXTERNAL_NOTICE)
   ) {
-    const content = entry.message.content;
+    const { content } = entry.message;
     return {
       id: entry.id,
       label: "Board notice received",
@@ -135,7 +135,7 @@ export function registerBoardActivityRenderer(pi: ExtensionAPI): void {
   let sessionManager: ExtensionContext["sessionManager"] | undefined;
   let generation = 0;
   const restore = (_event: unknown, ctx: ExtensionContext) => {
-    sessionManager = ctx.sessionManager;
+    ({ sessionManager } = ctx);
     generation++;
   };
   pi.on("session_start", restore);
@@ -173,11 +173,9 @@ export function registerBoardActivityRenderer(pi: ExtensionAPI): void {
         counts.set(row.label, (counts.get(row.label) ?? 0) + 1);
       const group: BoardGroup = {
         rows,
-        summary:
-          "Board · " +
-          [...counts]
-            .map(([label, count]) => label + (count > 1 ? ` ×${count}` : ""))
-            .join(" · "),
+        summary: `Board · ${[...counts]
+          .map(([label, count]) => label + (count > 1 ? ` ×${count}` : ""))
+          .join(" · ")}`,
       };
       for (const row of rows) groups.set(row.id, group);
     };
@@ -192,7 +190,7 @@ export function registerBoardActivityRenderer(pi: ExtensionAPI): void {
         running = true;
       }
       if (entry.type === "message" && entry.message.role === "assistant") {
-        const message = entry.message;
+        const { message } = entry;
         // Interrupted partial tool calls do not keep the next kickoff in this run.
         running =
           !["aborted", "error", "length"].includes(message.stopReason) &&
@@ -245,7 +243,7 @@ export function registerBoardActivityRenderer(pi: ExtensionAPI): void {
             theme.style(
               truncateToWidth("Board · Notice received", contentWidth),
               { fg: "syntaxString", dim: true }
-            ) + (expanded ? "\n" + pending : "")
+            ) + (expanded ? `\n${pending}` : "")
           );
           return super.render(width);
         }
@@ -256,9 +254,9 @@ export function registerBoardActivityRenderer(pi: ExtensionAPI): void {
         );
         if (expanded)
           group.details ??= group.rows
-            .map((row) => row.label + "\n" + row.detail())
+            .map((row) => `${row.label}\n${row.detail()}`)
             .join("\n\n");
-        this.setText(heading + (expanded ? "\n" + group.details : ""));
+        this.setText(heading + (expanded ? `\n${group.details}` : ""));
         return super.render(width);
       }
     })("", outputPad, 0);

@@ -1,7 +1,9 @@
+import { caseFold } from "unicode-case-folding";
+
 import {
   normalizeRelativeNotePath,
   parseCanonicalNotePath,
-} from "@howaboua/agent-comms-core/notes-store";
+} from "../../vendor/comms/core/dist/notes-store.mjs";
 import {
   assertCursorKeys,
   BROWSE_PAGE_LIMIT,
@@ -10,13 +12,11 @@ import {
   packPage,
   readCursorInt,
   sliceCharsToFitBytes,
-} from "@howaboua/agent-comms-core/paging";
+} from "../../vendor/comms/core/dist/paging.mjs";
 import {
   MAX_BROWSE_BYTES,
   MAX_READ_BYTES,
-} from "@howaboua/agent-comms-core/response";
-import { caseFold } from "unicode-case-folding";
-
+} from "../../vendor/comms/core/dist/response.mjs";
 import { minuteTimestamp } from "../timestamps.js";
 import type { NoteRevision } from "./store.js";
 
@@ -33,7 +33,7 @@ export function canonicalPath(
     return "";
   }
   if (typeof path !== "string")
-    throw new Error(
+    throw new TypeError(
       required ? "Note file path is required" : "Note prefix must be a string"
     );
   if (path.startsWith("/")) {
@@ -99,13 +99,13 @@ function buildSnippets(
         idx + foldedQuery.length + SNIPPET_RADIUS
       );
       snippets.push(
-        `${start > 0 ? "…" : ""}${content.slice(start, end).replace(/\s+/g, " ").trim()}${end < content.length ? "…" : ""}`
+        `${start > 0 ? "…" : ""}${content.slice(start, end).replaceAll(/\s+/g, " ").trim()}${end < content.length ? "…" : ""}`
       );
     }
     pos = idx + Math.max(1, foldedQuery.length);
   }
   if (count > 0 && snippets.length === 0) {
-    const collapsed = content.replace(/\s+/g, " ").trim();
+    const collapsed = content.replaceAll(/\s+/g, " ").trim();
     snippets.push(
       collapsed.length > SNIPPET_RADIUS * 2
         ? `${collapsed.slice(0, SNIPPET_RADIUS * 2)}…`
@@ -117,7 +117,7 @@ function buildSnippets(
 
 function offsetCursor(raw: unknown, max: number, key: "i" | "o"): number {
   if (raw === undefined) return 0;
-  if (typeof raw !== "string") throw new Error("Invalid notes cursor");
+  if (typeof raw !== "string") throw new TypeError("Invalid notes cursor");
   const decoded = decodeCursor(raw);
   assertCursorKeys(decoded, [key]);
   const value = readCursorInt(decoded, key, 0);
@@ -137,7 +137,7 @@ export function readNotes(
     const path = params["path"] as string;
     const note = notes.get(path);
     if (!note) throw new Error(`Note not found: ${root}${path}`);
-    const chars = Array.from(note.text);
+    const chars = [...note.text];
     const start = offsetCursor(params["cursor"], chars.length, "o");
     const updatedAt = minuteTimestamp(note.updatedAt);
     const shellBytes = Buffer.byteLength(
@@ -172,12 +172,14 @@ export function readNotes(
     const prefix = String(params["prefix"] ?? "");
     const all = [...notes.values()]
       .filter((note) => note.path.startsWith(prefix))
-      .sort((a, b) => b.updatedAt - a.updatedAt || a.path.localeCompare(b.path))
+      .toSorted(
+        (a, b) => b.updatedAt - a.updatedAt || a.path.localeCompare(b.path)
+      )
       .map((note) => ({
         path: `${root}${note.path}`,
         agent,
         updated_at: minuteTimestamp(note.updatedAt),
-        bytes: Buffer.byteLength(note.text, "utf8"),
+        bytes: Buffer.byteLength(note.text, "utf-8"),
       }));
     const start = offsetCursor(params["cursor"], all.length, "i");
     const page = all.slice(start, start + BROWSE_PAGE_LIMIT + 1);
@@ -198,14 +200,16 @@ export function readNotes(
   if (action !== "search_contents" && action !== "search")
     throw new Error("notes requires a supported action");
 
-  const query = params["query"];
+  const { query } = params;
   if (typeof query !== "string" || !query.trim())
     throw new Error("notes search requires nonblank query");
   const foldedQuery = caseFold(query.trim());
   const prefix = String(params["path_prefix"] ?? "");
   const sorted = [...notes.values()]
     .filter((note) => note.path.startsWith(prefix))
-    .sort((a, b) => b.updatedAt - a.updatedAt || a.path.localeCompare(b.path));
+    .toSorted(
+      (a, b) => b.updatedAt - a.updatedAt || a.path.localeCompare(b.path)
+    );
   const hits = [];
   for (const note of sorted) {
     const canonical = `${root}${note.path}`;
@@ -216,7 +220,7 @@ export function readNotes(
       path: canonical,
       agent,
       updated_at: minuteTimestamp(note.updatedAt),
-      bytes: Buffer.byteLength(note.text, "utf8"),
+      bytes: Buffer.byteLength(note.text, "utf-8"),
       match_count: contentHit.match_count + (pathMatch ? 1 : 0),
       snippets: contentHit.snippets,
     });

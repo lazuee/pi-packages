@@ -29,11 +29,8 @@ export function createHistoryPruning() {
     try {
       const { size } = await input.stat();
       if (!size) return empty;
-      let header;
-      for await (const entry of records(input, 0, size)) {
-        header = entry;
-        break;
-      }
+      const first = await records(input, 0, size).next();
+      const header = first.done ? undefined : first.value;
       if (header?.type !== "session" || header.id !== sessionId)
         throw new Error("History source identity changed");
       const marker = header.notesPruning;
@@ -108,10 +105,15 @@ export function createHistoryPruning() {
   };
 }
 
-/** @param {import("node:fs/promises").FileHandle} input @param {number} start @param {number} size */
+/**
+ * @param {import("node:fs/promises").FileHandle} input
+ * @param {number} start
+ * @param {number} size
+ * @yields {unknown} Parsed history entries.
+ */
 async function* records(input, start, size) {
   const buffer = Buffer.alloc(64 * 1024);
-  const decoder = new StringDecoder("utf8");
+  const decoder = new StringDecoder("utf-8");
   let pending = "";
   for (let position = start; position < size;) {
     const { bytesRead } = await input.read(

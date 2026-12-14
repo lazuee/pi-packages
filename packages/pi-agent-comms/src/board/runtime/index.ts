@@ -2,7 +2,7 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
 import type { BoardRuntime } from "./coordinator.js";
 
-export type { BoardRuntime };
+export { type BoardRuntime } from "./coordinator.js";
 
 const CLAIM = "@howaboua/pi-agent-board.owner/v1";
 const AVAILABLE = "@howaboua/pi-agent-board.available/v1";

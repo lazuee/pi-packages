@@ -1,7 +1,9 @@
 import { defineTool } from "@earendil-works/pi-coding-agent";
-import { compile, obj, opt, type Static, str } from "@earendil-works/pi-schema";
+import { compile, obj, opt, str } from "@earendil-works/pi-schema";
+import type { Static } from "@earendil-works/pi-schema";
 
-import { type LoadedSkill, runSkills } from "./catalog.js";
+import { runSkills } from "./catalog.js";
+import type { LoadedSkill } from "./catalog.js";
 
 const SkillsParameters = obj({
   command: opt(str({ description: "list or read" })),
@@ -24,7 +26,7 @@ export function prepareSkillsCodeModeInput(input: unknown): SkillsParameters {
   )
     return {};
   if (typeof input !== "string")
-    throw new Error(
+    throw new TypeError(
       'Expected a string command or no arguments: tools.skills() for discovery, tools.skills("read <skill>") to read'
     );
   return { command: input };

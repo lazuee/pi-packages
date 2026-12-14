@@ -2,12 +2,8 @@ import { Buffer } from "node:buffer";
 import { readFileSync, realpathSync, statSync } from "node:fs";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 
-import {
-  type CatalogSkill,
-  directoryEntries,
-  entryKind,
-  isWithin,
-} from "./discovery.js";
+import { directoryEntries, entryKind, isWithin } from "./discovery.js";
+import type { CatalogSkill } from "./discovery.js";
 import { parseSkillDocument, validateSkill } from "./skill-document.js";
 
 function withoutMarkdownSuffix(name: string): string {
@@ -127,7 +123,7 @@ function packageFiles(skill: CatalogSkill): string[] {
   }
 
   visit(skill.directory);
-  return paths.sort((left, right) => {
+  return paths.toSorted((left, right) => {
     if (left === skill.path) return -1;
     if (right === skill.path) return 1;
     return left.localeCompare(right);
@@ -344,7 +340,7 @@ export interface SkillReadOutput {
 function readSkillBody(skill: CatalogSkill): string {
   if (skill.body !== undefined) return skill.body;
   const { body } = parseSkillDocument(
-    readFileSync(skill.path, "utf8"),
+    readFileSync(skill.path, "utf-8"),
     skill.packageName
   );
   validateSkill({ ...skill, body });
@@ -371,7 +367,7 @@ function formatSelections(selections: ReadSelection[]): SkillReadOutput {
     const body =
       kind === "skill"
         ? readSkillBody(skill)
-        : readFileSync(path, "utf8").trim();
+        : readFileSync(path, "utf-8").trim();
     if (selections.length > 1) {
       const label =
         kind === "skill"

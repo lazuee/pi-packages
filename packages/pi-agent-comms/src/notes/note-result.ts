@@ -6,10 +6,10 @@ import {
   int,
   obj,
   opt,
-  type Schema,
   str,
   unsafe,
 } from "@earendil-works/pi-schema";
+import type { Schema } from "@earendil-works/pi-schema";
 
 const OPTIONAL_STRING = opt(str());
 const OPTIONAL_BOOLEAN = opt(bool());

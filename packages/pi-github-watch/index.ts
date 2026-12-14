@@ -1,18 +1,14 @@
-import {
-  defineTool,
-  type ExtensionAPI,
-  type ExtensionContext,
+import { defineTool } from "@earendil-works/pi-coding-agent";
+import type {
+  ExtensionAPI,
+  ExtensionContext,
 } from "@earendil-works/pi-coding-agent";
 import { compile, obj, oneOf, opt, str } from "@earendil-works/pi-schema";
 
 import { deliver, feedbackMessage } from "./src/delivery.js";
 import type { ThreadSnapshot } from "./src/feedback.js";
-import {
-  githubClient,
-  type RunSnapshot,
-  type WatchTarget,
-  type WorkflowRun,
-} from "./src/github.js";
+import { githubClient } from "./src/github.js";
+import type { RunSnapshot, WatchTarget, WorkflowRun } from "./src/github.js";
 
 const WatchParameters = obj({
   action: opt({
@@ -31,7 +27,7 @@ interface Watch {
   state: "watching" | "paused";
   nextCheck: number;
 }
-const MINUTE = 60000;
+const MINUTE = 60_000;
 const USAGE =
   "Actions: watch, status, cancel. thread: issue/PR or Actions run URL, owner/repo#123, or issue/PR number in current repo. cancel without thread cancels all. Automatic updates: PR head changes, others' feedback, unresolved review threads, run completion. First PR check can take several minutes. Fetch bodies and logs separately. No polling or gh run watch needed. Stops on PR close, run completion or session exit. Check failure pauses; watch again to resume.";
 

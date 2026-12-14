@@ -6,7 +6,8 @@ import type {
 } from "@earendil-works/pi-coding-agent";
 
 import { sendPolicyMessage } from "../delivery.js";
-import { type BoardBinding, binding } from "../identity.js";
+import { binding } from "../identity.js";
+import type { BoardBinding } from "../identity.js";
 import type { BoardEnvelope } from "../protocol.js";
 import {
   BoardExternalAdmission,
@@ -49,7 +50,7 @@ export class BoardTurns {
       }
     });
     const stop = async () => {
-      const current = this.current;
+      const { current } = this;
       this.current = undefined;
       if (!current) return;
       try {
@@ -70,7 +71,7 @@ export class BoardTurns {
       this.active.clear();
     });
     this.deliver = (request) => {
-      const current = this.current;
+      const { current } = this;
       if (!current || current.turnId !== request.turnId || current.ctx.isIdle())
         return false;
       const own = binding(current.ctx);

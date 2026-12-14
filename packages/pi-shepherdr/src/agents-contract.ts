@@ -165,7 +165,8 @@ export function parseAgentsRequest(input: unknown): AgentsToolRequest {
       value = JSON.parse(text);
     } catch (error) {
       throw new Error(
-        `agents request must be valid JSON: ${error instanceof Error ? error.message : String(error)}`
+        `agents request must be valid JSON: ${error instanceof Error ? error.message : String(error)}`,
+        { cause: error }
       );
     }
   }
@@ -187,14 +188,14 @@ export function parseAgentsRequest(input: unknown): AgentsToolRequest {
       return request;
     }
     throw new Error(
-      "action is required." +
-        ("target" in request && ("message" in request || "task" in request)
+      `action is required.${
+        "target" in request && ("message" in request || "task" in request)
           ? ' To send a message or task, use action: "send".'
-          : "") +
-        " {}→actions+args."
+          : ""
+      } {}→actions+args.`
     );
   }
-  const action = request["action"];
+  const { action } = request;
   if (typeof action !== "string" || !Object.hasOwn(ACTION_FIELDS, action)) {
     throw new Error("Unknown agents action; {}→actions+args");
   }

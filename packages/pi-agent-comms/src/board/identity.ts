@@ -12,12 +12,13 @@ import {
   obj,
   oneOf,
   opt,
-  type Static,
   str,
   union,
 } from "@earendil-works/pi-schema";
+import type { Static } from "@earendil-works/pi-schema";
 
-import { type BoardMode, readBoardConfig } from "./config.js";
+import { readBoardConfig } from "./config.js";
+import type { BoardMode } from "./config.js";
 
 const nativeId = str({ pattern: "^[a-zA-Z0-9_.-]+$" });
 const bindingFields = {
@@ -99,7 +100,7 @@ function sessionBoardSetting(ctx: ExtensionContext): BoardMode | undefined {
       throw new Error("Invalid saved board setting");
     const value = entry.data as Static<typeof SettingSchema>;
     if (value.sessionId === ctx.sessionManager.getSessionId()) {
-      if (value.mode !== undefined) mode = value.mode;
+      if (value.mode !== undefined) ({ mode } = value);
       else if (value.enabled !== null) mode = value.enabled ? "on" : "off";
     }
   }
@@ -127,11 +128,11 @@ export function rootBoardSetting(ctx: ExtensionContext) {
       mode,
       enabled: mode !== "off",
       source:
-        session !== undefined
-          ? "session"
-          : config.folderMode !== undefined
-            ? "folder"
-            : "global default",
+        session === undefined
+          ? config.folderMode === undefined
+            ? "global default"
+            : "folder"
+          : "session",
     };
   } catch (error) {
     return {

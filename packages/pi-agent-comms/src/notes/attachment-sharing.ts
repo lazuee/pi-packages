@@ -70,7 +70,7 @@ export function createAttachmentSharing(
     },
     parseAttachmentNotes(input, identity) {
       if (!Array.isArray(input))
-        throw new Error("Invalid persisted checkpoint entries");
+        throw new TypeError("Invalid persisted checkpoint entries");
       const entries: SessionEntry[] = input.map((entry: unknown) => {
         if (
           !entry ||

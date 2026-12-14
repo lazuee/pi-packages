@@ -85,9 +85,9 @@ async function registerSkillsInCodeMode(
     if (isMissingCodeModeExtension(error)) return undefined;
     if (isOutdatedCodeModeExtension(error)) {
       throw new Error(
-        "Update " +
-          CODE_MODE_PACKAGE +
-          " to 3.0.24 or newer to use Better Skills with it",
+        `Update ${
+          CODE_MODE_PACKAGE
+        } to 3.0.24 or newer to use Better Skills with it`,
         { cause: error }
       );
     }

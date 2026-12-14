@@ -1,7 +1,8 @@
 import { isDeepStrictEqual } from "node:util";
 
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { compile, type Static } from "@earendil-works/pi-schema";
+import { compile } from "@earendil-works/pi-schema";
+import type { Static } from "@earendil-works/pi-schema";
 
 import {
   canonicalAgentName,
@@ -375,7 +376,7 @@ async function readSharedSession(
       }
     }
     if (direct.length) return result;
-    const routing = identity.routing;
+    const { routing } = identity;
     const suffix = ".jsonl.shepherdr-context.json";
     if (parentValidator.check(routing)) {
       const parentLocator = routing.savedParent

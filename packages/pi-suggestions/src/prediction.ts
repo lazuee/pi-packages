@@ -1,12 +1,12 @@
 import { randomUUID } from "node:crypto";
 
-import {
-  type Api,
-  type AssistantMessage,
-  getSupportedThinkingLevels,
-  type Message,
-  type Model,
-  type ModelThinkingLevel,
+import { getSupportedThinkingLevels } from "@earendil-works/pi-ai";
+import type {
+  Api,
+  AssistantMessage,
+  Message,
+  Model,
+  ModelThinkingLevel,
 } from "@earendil-works/pi-ai";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 

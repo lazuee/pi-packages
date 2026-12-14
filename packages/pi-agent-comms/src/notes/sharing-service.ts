@@ -19,12 +19,15 @@ import type { NotesOwner } from "./bridge.js";
 import {
   CONTEXT_SHARING_AVAILABLE,
   CONTEXT_SHARING_REQUEST,
-  type ContextFamilyBindingOptions,
-  type ContextRouter,
-  type ContextSharingService,
-  type SavedSessionLoader,
-  type SharedContextRequest,
-  type SharedContextResult,
+} from "./context-sharing.js";
+import type {
+  ContextFamilyBindingOptions,
+  ContextRouter,
+  ContextSharingService,
+  SavedSessionLoader,
+  SavedSessionLocator,
+  SharedContextRequest,
+  SharedContextResult,
 } from "./context-sharing.js";
 
 function bindingStartupEntries(
@@ -39,7 +42,7 @@ function bindingStartupEntries(
     !ctx.sessionManager.getHeader()?.parentSession ||
     typeof id !== "string" ||
     !id ||
-    boundary < 0
+    boundary === -1
   )
     throw new Error(
       "Fork family binding requires an inherited entry boundary in a new native fork"
@@ -96,7 +99,9 @@ export function registerContextSharingService(
     protocol: 1,
     canCreateChild: (ctx) => config.shareSubagentContext(ctx),
     describe,
-    async verify() {},
+    async verify() {
+      /* empty */
+    },
     async createChild(ctx, options) {
       if (!service.canCreateChild(ctx))
         throw new Error(
@@ -278,7 +283,7 @@ export function registerContextSharingService(
     {
       loadSavedSession: Object.defineProperty(
         (
-          locator: import("./context-sharing.js").SavedSessionLocator,
+          locator: SavedSessionLocator,
           history: boolean,
           signal?: AbortSignal
         ) => {

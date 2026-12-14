@@ -2,11 +2,12 @@ import type {
   ExtensionAPI,
   ExtensionContext,
 } from "@earendil-works/pi-coding-agent";
-import { SESSION_REF } from "@howaboua/agent-comms-core";
 
+import { SESSION_REF } from "../../../vendor/comms/core/dist/index.mjs";
 import { postCommsServerJson, requireCommsServer } from "../../comms-server.js";
 import type { BoardServerConfig } from "../config.js";
-import { type BoardParams, MUTATIONS } from "../contract.js";
+import { MUTATIONS } from "../contract.js";
+import type { BoardParams } from "../contract.js";
 
 const POST_ID =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -102,7 +103,7 @@ export class PiServerBoardClient {
   ): Promise<unknown> {
     const server = this.requireServer(ctx);
     const sessionId = ctx.sessionManager.getSessionId();
-    const action = params.action;
+    const { action } = params;
     const isReadWithBoard =
       action !== undefined &&
       !MUTATIONS.has(action) &&
@@ -138,7 +139,12 @@ export class PiServerBoardClient {
     ctx: ExtensionContext,
     reportAvailability: (ctx: ExtensionContext, error?: unknown) => void
   ): Promise<{ content: string; accepted: () => void }> {
-    const empty = { content: "", accepted: () => {} };
+    const empty = {
+      content: "",
+      accepted: () => {
+        /* empty */
+      },
+    };
     let server: BoardServerConfig;
     try {
       server = this.requireServer(ctx);

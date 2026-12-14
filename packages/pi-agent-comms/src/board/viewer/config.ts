@@ -24,7 +24,7 @@ function configPath(): string {
 export async function loadConfig(): Promise<ViewerConfig> {
   let value: unknown;
   try {
-    value = JSON.parse(await readFile(configPath(), "utf8"));
+    value = JSON.parse(await readFile(configPath(), "utf-8"));
   } catch (error) {
     if (!(error instanceof Error && "code" in error && error.code === "ENOENT"))
       throw error;
@@ -34,19 +34,19 @@ export async function loadConfig(): Promise<ViewerConfig> {
     throw new Error("Viewer config must be an object");
   const config = value as Record<string, unknown>;
   const host = config["host"] ?? "127.0.0.1";
-  const port = config["port"] ?? 47984;
+  const port = config["port"] ?? 47_984;
   if (typeof host !== "string" || !["127.0.0.1", "0.0.0.0"].includes(host))
     throw new Error("Viewer host must be 127.0.0.1 or 0.0.0.0");
   if (
     typeof port !== "number" ||
     !Number.isInteger(port) ||
     port < 1024 ||
-    port > 65535
+    port > 65_535
   )
     throw new Error("Viewer port must be an integer from 1024 to 65535");
   const publicUrl = config["publicUrl"] ?? `http://127.0.0.1:${port}`;
   if (typeof publicUrl !== "string")
-    throw new Error("Viewer publicUrl must be an HTTP or HTTPS origin");
+    throw new TypeError("Viewer publicUrl must be an HTTP or HTTPS origin");
   const url = new URL(publicUrl);
   if (
     !["http:", "https:"].includes(url.protocol) ||
@@ -102,7 +102,7 @@ export async function accessKey(): Promise<string> {
     if (!(error instanceof Error && "code" in error && error.code === "EEXIST"))
       throw error;
   }
-  const key = (await readFile(path, "utf8")).trim();
+  const key = (await readFile(path, "utf-8")).trim();
   if (!/^[a-f0-9]{64}$/.test(key))
     throw new Error(
       "Invalid viewer access key; remove the access-key file and restart the viewer"

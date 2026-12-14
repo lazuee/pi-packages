@@ -1,25 +1,20 @@
 import type { AgentToolResult } from "@earendil-works/pi-coding-agent";
-import {
-  bool,
-  compile,
-  obj,
-  oneOf,
-  opt,
-  type Schema,
-  str,
-  type Validator,
-} from "@earendil-works/pi-schema";
+import { bool, compile, obj, oneOf, opt, str } from "@earendil-works/pi-schema";
+import type { Schema, Validator } from "@earendil-works/pi-schema";
+
 import {
   NOTES_ACTIONS,
-  NotesNestedParameters,
-  NotesParameters,
   notesHelp,
   parseNotesRequest,
-} from "@howaboua/agent-comms-core/notes-contract";
-
+} from "../../vendor/comms/core/dist/notes-contract.mjs";
 import type { LookupQuery } from "./bridge.js";
 import { noteResult } from "./note-result.js";
 import { internalQueryArguments, normalizeQueryInput } from "./query-input.js";
+
+export {
+  NotesNestedParameters as NOTES_NESTED_SCHEMA,
+  NotesParameters as NOTES_SCHEMA,
+} from "../../vendor/comms/core/dist/notes-contract.mjs";
 
 const HISTORY_ACTIONS = ["list", "read", "search"] as const;
 const HISTORY_LIST_KINDS = ["items", "windows"] as const;
@@ -31,9 +26,6 @@ export const NOTES_ROUTING_GUIDELINE =
   "notes: Virtual paths only; save scratchpads, plans, findings. Never store repo deliverables.";
 export const NEW_CONTEXT_DESCRIPTION =
   "Start fresh context window. Write or append notes first if preserving active work.";
-
-export const NOTES_SCHEMA = NotesParameters;
-export const NOTES_NESTED_SCHEMA = NotesNestedParameters;
 
 export const HISTORY_SCHEMA = obj(
   { action: opt({ ...oneOf(HISTORY_ACTIONS), type: "string" }) },

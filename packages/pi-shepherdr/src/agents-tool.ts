@@ -5,11 +5,10 @@ import { Container, Markdown, Spacer, Text } from "@earendil-works/pi-tui";
 import { resolveNativeAgent } from "./agent-identity.js";
 import {
   AgentsParameters,
-  type AgentsToolRequest,
   parseAgentsRequest,
   requiredAgentField as required,
 } from "./agents-contract.js";
-import type { AgentsParams, AgentsToolParams } from "./agents-contract.js";
+import type { AgentsToolParams, AgentsToolRequest } from "./agents-contract.js";
 import {
   describeAgentsActions,
   findFleetAgents,

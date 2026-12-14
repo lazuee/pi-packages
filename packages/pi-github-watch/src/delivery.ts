@@ -28,9 +28,7 @@ export function feedbackMessage(
         .map((item) => item.url)
         .join(
           " "
-        )}${pending.length > 8 ? ` (${pending.length - 8} more)` : ""}.`
-    );
-    parts.push(
+        )}${pending.length > 8 ? ` (${pending.length - 8} more)` : ""}.`,
       "gh api graphql: paginate reviewThreads and comments; skip isResolved threads."
     );
   }

@@ -13,7 +13,6 @@ import {
 import { hostname } from "node:os";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { setTimeout } from "node:timers/promises";
-import { fileURLToPath } from "node:url";
 
 import { cleanSparseSession } from "./session-pruning-cleanup.mjs";
 import {
@@ -29,7 +28,7 @@ const host = hostname();
  * @param {number} pid
  */
 function processStart(pid) {
-  const stat = readFileSync(`/proc/${pid}/stat`, "utf8");
+  const stat = readFileSync(`/proc/${pid}/stat`, "utf-8");
   return stat.slice(stat.lastIndexOf(")") + 2).split(" ")[19] ?? "";
 }
 
@@ -189,7 +188,7 @@ function checkOwners(file) {
     const path = join(directory, name);
     let owner;
     try {
-      owner = JSON.parse(readFileSync(path, "utf8"));
+      owner = JSON.parse(readFileSync(path, "utf-8"));
     } catch (error) {
       if (missing(error)) continue;
       throw error;
@@ -213,7 +212,7 @@ function checkOwners(file) {
 /** @param {string} path @param {string} sessionId */
 export function previousCleanupFailure(path, sessionId) {
   try {
-    const value = JSON.parse(readFileSync(path, "utf8"));
+    const value = JSON.parse(readFileSync(path, "utf-8"));
     unlinkSync(path);
     return value.sessionId === sessionId && typeof value.error === "string"
       ? value.error
@@ -232,7 +231,7 @@ export function recordCleanupFailure(path, sessionId, error) {
     temp,
     JSON.stringify({
       sessionId,
-      timestamp: new Date().toISOString().slice(0, 16) + "Z",
+      timestamp: `${new Date().toISOString().slice(0, 16)}Z`,
       error: error instanceof Error ? error.message : String(error),
     }),
     { mode: 0o600 }
@@ -258,7 +257,7 @@ export async function scheduleSessionCleanup(file, sessionId, statusPath) {
   };
   const child = spawn(
     "node",
-    [fileURLToPath(import.meta.url), file, JSON.stringify(owner), statusPath],
+    [import.meta.filename, file, JSON.stringify(owner), statusPath],
     {
       detached: true,
       stdio: "ignore",
@@ -294,10 +293,7 @@ async function afterExit(file, owner, statusPath) {
   }
 }
 
-if (
-  process.argv[1] &&
-  resolve(process.argv[1]) === fileURLToPath(import.meta.url)
-) {
+if (process.argv[1] && resolve(process.argv[1]) === import.meta.filename) {
   const [file, encoded, statusPath] = process.argv.slice(2);
   const owner = encoded && JSON.parse(encoded);
   if (

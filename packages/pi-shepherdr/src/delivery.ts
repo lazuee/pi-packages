@@ -13,11 +13,11 @@ import { admitCustomTurn } from "@howaboua/pi-codex-wire/developer-delivery";
 const contexts = new WeakMap<ExtensionAPI, ExtensionContext>();
 const inFlightSteers = new WeakMap<
   ExtensionAPI,
-  Array<{
+  {
     sessionId: string;
     sentAt: number;
     message: CodexDeveloperCustomMessage;
-  }>
+  }[]
 >();
 
 /** PCC's public broker also works when its package cannot resolve from this extension. */

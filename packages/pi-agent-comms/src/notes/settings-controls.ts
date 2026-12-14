@@ -5,9 +5,9 @@ import {
   IDLE_MINUTES,
   NEW_WINDOW_REQUESTS,
   NOTES_STORAGE_MODES,
-  type NotesSettings,
   ROLLOVER_TAILS,
 } from "./settings.js";
+import type { NotesSettings } from "./settings.js";
 import { TASK_BOUNDARY_PRESETS, taskBoundaryLabel } from "./window-message.js";
 
 export type NotesSettingsAction =

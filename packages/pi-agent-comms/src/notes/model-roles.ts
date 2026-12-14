@@ -7,11 +7,8 @@ import type {
 
 import type { NotesActivation } from "./activation.js";
 import type { NotesLifecycle } from "./lifecycle.js";
-import {
-  type RoleConfig,
-  readRoleConfig,
-  roleConfigPath,
-} from "./model-role-config.js";
+import { readRoleConfig, roleConfigPath } from "./model-role-config.js";
+import type { RoleConfig } from "./model-role-config.js";
 import { openModelRoleScreen } from "./model-role-screen.js";
 import { modelIsActive } from "./settings.js";
 import { selectedWindowRole } from "./window-message.js";
@@ -40,7 +37,7 @@ export function createModelRoles(
       config = { roles: [] };
       configError = error instanceof Error ? error.message : String(error);
     }
-    roleIdsChanged?.(config.roles.map((role) => role.id).sort());
+    roleIdsChanged?.(config.roles.map((role) => role.id).toSorted());
   };
   pi.on("before_agent_start", (event, ctx) => {
     activation.refreshActivation(ctx);
@@ -99,7 +96,7 @@ export function createModelRoles(
     const summary = event.messages.findIndex(
       (message) => message.role === "compactionSummary"
     );
-    if (summary < 0) return;
+    if (summary === -1) return;
     const previous = ctx.sessionManager
       .getBranch()
       .findLast(
@@ -167,12 +164,13 @@ export function createModelRoles(
           throw new Error(
             "Session or model changed. Request the role again if still needed."
           );
-        if (source?.provider !== model.provider || source?.id !== model.id) {
-          if (!(await pi.setModel(model)))
-            throw new Error(
-              `Could not start role ${id}. Check provider access in /roles and retry.`
-            );
-        }
+        if (
+          (source?.provider !== model.provider || source?.id !== model.id) &&
+          !(await pi.setModel(model))
+        )
+          throw new Error(
+            `Could not start role ${id}. Check provider access in /roles and retry.`
+          );
         pi.setThinkingLevel(role.reasoning);
       },
     };

@@ -1,13 +1,15 @@
 import {
   buildSessionProjection,
-  type CompactionEntryDraft,
   calculateContextTokens,
-  type ExtensionContext,
   estimateTokens,
   getLastAssistantUsage,
-  type SessionBeforeCompactEvent,
-  type SessionBeforeCompactResult,
-  type SessionEntry,
+} from "@earendil-works/pi-coding-agent";
+import type {
+  CompactionEntryDraft,
+  ExtensionContext,
+  SessionBeforeCompactEvent,
+  SessionBeforeCompactResult,
+  SessionEntry,
 } from "@earendil-works/pi-coding-agent";
 
 const MARKER = "pi-notes-compaction/window-checkpoint";
@@ -35,7 +37,7 @@ export class WindowCheckpoints {
 
   draft(entries: readonly SessionEntry[]): CompactionEntryDraft | undefined {
     const kept = this.project(entries);
-    const first = kept[0];
+    const [first] = kept;
     if (!first || first.id === entries[0]?.id) return;
     const previous = entries.findLast((entry) => entry.type === "compaction");
     if (previous?.firstKeptEntryId === first.id) return;
@@ -60,7 +62,7 @@ export class WindowCheckpoints {
     )
       return { cancel: true };
     const kept = this.project(event.branchEntries);
-    const messages = buildSessionProjection(kept).messages;
+    const { messages } = buildSessionProjection(kept);
     const usage = getLastAssistantUsage(kept);
     return {
       compaction: {

@@ -21,7 +21,7 @@ function decodeQuotedScalar(
   if (value.startsWith('"')) {
     try {
       const parsed: unknown = JSON.parse(value);
-      if (typeof parsed !== "string") throw new Error();
+      if (typeof parsed !== "string") throw new TypeError("expected a string");
       return parsed;
     } catch {
       throw new Error(`${path}: ${field} must be a valid quoted YAML string`);
@@ -31,7 +31,7 @@ function decodeQuotedScalar(
     if (!value.endsWith("'") || value.length < 2) {
       throw new Error(`${path}: ${field} must be a valid quoted YAML string`);
     }
-    return value.slice(1, -1).replace(/''/g, "'");
+    return value.slice(1, -1).replaceAll("''", "'");
   }
   return value;
 }
@@ -63,7 +63,7 @@ function parseBlockScalar(
   );
   const value =
     style === ">"
-      ? normalized.join("\n").replace(/([^\n])\n(?=[^\n])/g, "$1 ")
+      ? normalized.join("\n").replaceAll(/([^\n])\n(?=[^\n])/g, "$1 ")
       : normalized.join("\n");
   return { value: value.trim(), nextIndex: index };
 }
@@ -72,13 +72,13 @@ export function parseSkillDocument(
   content: string,
   label: string
 ): SkillDocument {
-  const normalized = content.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n");
+  const normalized = content.replace(/^\uFEFF/, "").replaceAll(/\r\n?/g, "\n");
   const lines = normalized.split("\n");
   if (lines[0] !== "---") throw new Error(`${label}: missing YAML frontmatter`);
   const end = lines.findIndex(
     (line, index) => index > 0 && (line === "---" || line === "...")
   );
-  if (end < 0) throw new Error(`${label}: unterminated YAML frontmatter`);
+  if (end === -1) throw new Error(`${label}: unterminated YAML frontmatter`);
 
   const fields: SkillDocument["frontmatter"] = {};
   for (let index = 1; index < end; index += 1) {
@@ -113,8 +113,7 @@ export function parseSkillDocument(
 
 export function validateSkill(skill: SkillFields): void {
   const errors: string[] = [];
-  if (!skill.name) errors.push("name is required");
-  else {
+  if (skill.name) {
     if (skill.name.length > MAX_NAME_LENGTH)
       errors.push(`name exceeds ${MAX_NAME_LENGTH} characters`);
     if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(skill.name)) {
@@ -122,6 +121,8 @@ export function validateSkill(skill: SkillFields): void {
         "name must contain only lowercase letters, numbers, and single hyphens"
       );
     }
+  } else {
+    errors.push("name is required");
   }
   if (!skill.description?.trim()) errors.push("description is required");
   else if (skill.description.length > MAX_DESCRIPTION_LENGTH) {

@@ -2,9 +2,7 @@
   "name": "pi-packages",
   "private": true,
   "workspaces": [
-    "packages/*",
-    "mcp/*",
-    "mcp/*/*"
+    "packages/*"
   ],
   "type": "module",
   "scripts": {
@@ -13,7 +11,9 @@
     "fmt": "oxfmt . && oxlint --config oxlint.config.ts --fix",
     "fmt:check": "oxfmt --check . && oxlint --config oxlint.config.ts",
     "parity": "node scripts/check-packages-parity.mjs",
-    "prepack": "bun run check && bun run build"
+    "prepack": "bun run check && bun run build",
+    "vendor": "bun scripts/build-vendors.ts",
+    "vendor:check": "bun scripts/build-vendors.ts --check"
   },
   "devDependencies": {
     "@earendil-works/pi-coding-agent": "1.10.0",
@@ -29,6 +29,7 @@
     "@lazuee/pi-tokens": "file:packages/pi-tokens",
     "@lazuee/pi-unicode-charts": "file:packages/pi-unicode-charts",
     "@types/bun": "latest",
+    "@types/node": "26.6.11",
     "@typescript/native-preview": "^7.0.0-dev.20260707.2",
     "eslint-plugin-github": "^6.1.2",
     "eslint-plugin-sonarjs": "^4.2.3",
@@ -36,6 +37,7 @@
     "oxlint": "^1.98.0",
     "oxlint-plugin-react-doctor": "^0.9.23",
     "oxlint-tailwindcss": "^1.17.3",
+    "tsdown": "0.23.10",
     "typebox": "1.3.27",
     "typescript": "5.9.3",
     "typescript-5": "npm:typescript@5.9.3"

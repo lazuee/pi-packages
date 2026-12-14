@@ -1,12 +1,12 @@
 import { defineTool } from "@earendil-works/pi-coding-agent";
-import { compile, type Static } from "@earendil-works/pi-schema";
+import { compile } from "@earendil-works/pi-schema";
+import type { Static } from "@earendil-works/pi-schema";
 import { Text } from "@earendil-works/pi-tui";
 
-import { AskParameters, type AskPrompt } from "./contracts.js";
-import {
-  type AskCoordinatorOptions,
-  createAskCoordinator,
-} from "./coordinator.js";
+import { AskParameters } from "./contracts.js";
+import type { AskPrompt } from "./contracts.js";
+import { createAskCoordinator } from "./coordinator.js";
+import type { AskCoordinatorOptions } from "./coordinator.js";
 import {
   askInputProblem,
   isAskDiscoveryInput,

@@ -173,7 +173,9 @@ try {
 const bundleManifestPath = join(BUNDLE_DIR, "package.json");
 let bundleManifest;
 try {
-  bundleManifest = JSON.parse(readFileSync(join(root, bundleManifestPath), "utf-8"));
+  bundleManifest = JSON.parse(
+    readFileSync(join(root, bundleManifestPath), "utf-8")
+  );
 } catch (error) {
   fatal("read manifest", bundleManifestPath, error);
 }
@@ -204,7 +206,7 @@ const sections = [
   ),
 }));
 
-for (const { section, field, manifest, keys } of sections) {
+for (const { section, field, keys } of sections) {
   // declared but not imported
   for (const key of keys) {
     if (!expected.has(key) && !EXEMPT.has(key.slice(SCOPE.length))) {

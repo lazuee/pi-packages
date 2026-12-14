@@ -36,7 +36,12 @@ export class BoardCatchup {
   async read(
     ctx: ExtensionContext
   ): Promise<{ content: string; accepted: () => void }> {
-    const empty = { content: "", accepted: () => {} };
+    const empty = {
+      content: "",
+      accepted: () => {
+        /* empty */
+      },
+    };
     const own = binding(ctx);
     if (!own.enabled) return empty;
     try {

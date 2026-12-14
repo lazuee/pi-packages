@@ -1,14 +1,14 @@
 import type { SessionEntry } from "@earendil-works/pi-coding-agent";
+import { caseFold } from "unicode-case-folding";
+
 import {
   assertCursorKeys,
   BROWSE_PAGE_LIMIT,
   decodeCursor,
   packPage,
   readCursorInt,
-} from "@howaboua/agent-comms-core/paging";
-import { MAX_BROWSE_BYTES } from "@howaboua/agent-comms-core/response";
-import { caseFold } from "unicode-case-folding";
-
+} from "../../vendor/comms/core/dist/paging.mjs";
+import { MAX_BROWSE_BYTES } from "../../vendor/comms/core/dist/response.mjs";
 import type { HistorySearch } from "./history-search.js";
 import { historyWindows } from "./history-windows.js";
 
@@ -43,7 +43,7 @@ function readIntCursor(
   max?: number
 ): number {
   if (raw === undefined) return 0;
-  if (typeof raw !== "string") throw new Error("Invalid history cursor");
+  if (typeof raw !== "string") throw new TypeError("Invalid history cursor");
   const decoded = decodeCursor(raw);
   assertCursorKeys(decoded, [key]);
   const value = readCursorInt(decoded, key, 0);
@@ -66,11 +66,11 @@ export async function useHistory(
     sessionId,
     signal
   );
-  const action = params["action"];
+  const { action } = params;
 
   if (action === "list_windows") {
     let values = [...windows].filter(([, items]) => items.length);
-    if (params["recent_first"] === true) values = values.reverse();
+    if (params["recent_first"] === true) values = values.toReversed();
     const mapped = values.map(([id, items]) => ({
       window_id: id,
       item_count: items.length,
@@ -105,7 +105,7 @@ export async function useHistory(
           : undefined);
       item = items?.find((candidate) => candidate.item_id === itemId);
     } else {
-      for (const items of [...windows.values()].reverse()) {
+      for (const items of [...windows.values()].toReversed()) {
         item = items.find((candidate) => candidate.item_id === itemId);
         if (item) break;
       }
@@ -167,7 +167,7 @@ export async function useHistory(
         caseFold(item.render()).includes(foldedQuery)
       );
     }
-    if (params["recent_first"] === true) items = items.reverse();
+    if (params["recent_first"] === true) items = items.toReversed();
   }
 
   const start = readIntCursor(params["cursor"], "i", items.length);

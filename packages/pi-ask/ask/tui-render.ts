@@ -1,8 +1,9 @@
-import {
-  type ExtensionContext,
-  type KeybindingsManager,
+import type {
+  ExtensionContext,
+  KeybindingsManager,
 } from "@earendil-works/pi-coding-agent";
-import { Editor, wrapTextWithAnsi } from "@earendil-works/pi-tui";
+import type { Editor } from "@earendil-works/pi-tui";
+import { wrapTextWithAnsi } from "@earendil-works/pi-tui";
 
 import { OTHER_OPTION_LABEL } from "./constants.js";
 import type { AskPrompt, PromptChoice, PromptState } from "./contracts.js";
@@ -112,7 +113,7 @@ export function renderAskReview({
 }: RenderReviewOptions): void {
   add(theme.fg("accent", handoff ? " Resume agent" : " Review"));
   add();
-  prompts.forEach((prompt, index) => {
+  for (const [index, prompt] of prompts.entries()) {
     const promptState = promptStates[index];
     const selections = promptState?.selections ?? [];
     addWrapped(
@@ -135,33 +136,26 @@ export function renderAskReview({
         "    "
       );
     }
-  });
+  }
   add();
   addWrapped(
     add,
-    " " +
-      renderKeyHint(
-        theme,
-        keybindings,
-        "tui.select.confirm",
-        handoff ? "return control" : "submit"
-      ) +
-      " • " +
-      renderKeyHint(
-        theme,
-        keybindings,
-        "tui.editor.cursorLeft",
-        "previous prompt"
-      ) +
-      " • " +
-      renderKeyHint(
-        theme,
-        keybindings,
-        "tui.editor.cursorRight",
-        "next prompt"
-      ) +
-      " • " +
-      renderKeyHint(theme, keybindings, "tui.select.cancel", "dismiss"),
+    ` ${renderKeyHint(
+      theme,
+      keybindings,
+      "tui.select.confirm",
+      handoff ? "return control" : "submit"
+    )} • ${renderKeyHint(
+      theme,
+      keybindings,
+      "tui.editor.cursorLeft",
+      "previous prompt"
+    )} • ${renderKeyHint(
+      theme,
+      keybindings,
+      "tui.editor.cursorRight",
+      "next prompt"
+    )} • ${renderKeyHint(theme, keybindings, "tui.select.cancel", "dismiss")}`,
     width
   );
 }
@@ -211,7 +205,7 @@ export function renderAskPrompt({
     addWrapped(add, theme.fg("muted", prompt.body), width, "   ");
   }
   add();
-  choices.forEach((choice, index) => {
+  for (const [index, choice] of choices.entries()) {
     renderAskChoice({
       add,
       checked: promptState?.selections.includes(choice.label),
@@ -220,7 +214,7 @@ export function renderAskPrompt({
       theme,
       width,
     });
-  });
+  }
   const selectedOther = state.focus === choices.length;
   add(
     `${selectedOther ? theme.fg("accent", "> ") : "  "}${promptState?.customEnabled ? theme.fg("success", "✓ ") : "  "}${theme.fg(selectedOther ? "accent" : "muted", OTHER_OPTION_LABEL)}${promptState?.customText.trim() ? theme.fg("text", `: ${promptState.customText.trim()}`) : ""}`
@@ -250,28 +244,54 @@ export function renderAskPrompt({
   if (isEditing) {
     addWrapped(
       add,
-      " " +
-        renderKeyHint(theme, keybindings, "tui.input.submit", "save") +
-        " • " +
-        renderKeyHint(theme, keybindings, "tui.input.tab", "next/default") +
-        " • " +
-        renderKeyHint(theme, keybindings, "tui.select.cancel", "cancel edit"),
+      ` ${renderKeyHint(
+        theme,
+        keybindings,
+        "tui.input.submit",
+        "save"
+      )} • ${renderKeyHint(
+        theme,
+        keybindings,
+        "tui.input.tab",
+        "next/default"
+      )} • ${renderKeyHint(
+        theme,
+        keybindings,
+        "tui.select.cancel",
+        "cancel edit"
+      )}`,
       width
     );
     return;
   }
   addWrapped(
     add,
-    " " +
-      renderKeyHint(theme, keybindings, "tui.select.up", "up") +
-      " • " +
-      renderKeyHint(theme, keybindings, "tui.select.down", "down") +
-      " • " +
-      renderKeyHint(theme, keybindings, "tui.select.confirm", "choose/type") +
-      " • " +
-      renderKeyHint(theme, keybindings, "tui.input.tab", "next/default") +
-      " • blank Other/rephrase = follow-up • " +
-      renderKeyHint(theme, keybindings, "tui.select.cancel", "close"),
+    ` ${renderKeyHint(
+      theme,
+      keybindings,
+      "tui.select.up",
+      "up"
+    )} • ${renderKeyHint(
+      theme,
+      keybindings,
+      "tui.select.down",
+      "down"
+    )} • ${renderKeyHint(
+      theme,
+      keybindings,
+      "tui.select.confirm",
+      "choose/type"
+    )} • ${renderKeyHint(
+      theme,
+      keybindings,
+      "tui.input.tab",
+      "next/default"
+    )} • blank Other/rephrase = follow-up • ${renderKeyHint(
+      theme,
+      keybindings,
+      "tui.select.cancel",
+      "close"
+    )}`,
     width
   );
 }

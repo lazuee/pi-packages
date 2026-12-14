@@ -18,7 +18,9 @@ export async function registerNotesToolIntegrations(
 ) {
   const { tools, requestContext } = registration;
   lifecycle.prepareReminder = annotateDeveloperMessage;
-  let refreshNested = () => {};
+  let refreshNested = () => {
+    /* empty */
+  };
   try {
     const { adaptToolForCodeMode, registerCodeModeExtensionTools } =
       await import("@howaboua/pi-codex-conversion/code-mode");
@@ -52,7 +54,7 @@ export async function registerNotesToolIntegrations(
           context.originalExecCallId
         );
         context.captureResult?.(output);
-        const part = output.content[0];
+        const [part] = output.content;
         return part?.type === "text" ? JSON.parse(part.text) : undefined;
       },
     };

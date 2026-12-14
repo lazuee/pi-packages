@@ -1,11 +1,11 @@
 import { resolve } from "node:path";
 
 import { getAgentDir } from "@earendil-works/pi-coding-agent";
+
 import {
   normalizeServerUrl,
   resolveCommsClientConnection,
-} from "@howaboua/agent-comms-core/client-config";
-
+} from "../../vendor/comms/core/dist/client-config.mjs";
 import {
   COMMS_SETTINGS_FILE,
   isSettingsObject as object,
@@ -42,7 +42,7 @@ function readMode(
   const value = board[field];
   if (value !== undefined && typeof value !== "boolean")
     throw new Error(`${path}: board.${field} must be a boolean`);
-  const mode = board["mode"];
+  const { mode } = board;
   if (
     mode !== undefined &&
     mode !== "off" &&
@@ -59,14 +59,14 @@ function readServer(
   document = readDocument(path)
 ): BoardServerConfig | undefined {
   const board = object(document["board"]) ? document["board"] : {};
-  const server = board["server"];
+  const { server } = board;
   if (server === undefined) return undefined;
   if (!object(server) || typeof server["url"] !== "string" || !server["url"])
     throw new Error(`${path}: board.server.url must be a nonempty string`);
-  const token = server["token"];
+  const { token } = server;
   if (token !== undefined && typeof token !== "string")
     throw new Error(`${path}: board.server.token must be a string`);
-  const boardId = server["boardId"];
+  const { boardId } = server;
   if (boardId !== undefined && typeof boardId !== "string")
     throw new Error(`${path}: board.server.boardId must be a string`);
   return {
@@ -143,11 +143,11 @@ export function writeBoardModeConfig(
 }
 
 export type BoardSummarySelection = "luna" | "custom";
-export type BoardSummaryModel = {
+export interface BoardSummaryModel {
   provider: string;
   model: string;
   reasoning: "off" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max";
-};
+}
 
 const LUNA_SUMMARY_MODEL: BoardSummaryModel = {
   provider: "openai-codex",
@@ -159,12 +159,14 @@ export function readBoardSummaryConfig(folder: string) {
   const path = boardConfigPaths(folder).global;
   const document = readDocument(path);
   const board = object(document["board"]) ? document["board"] : {};
-  const summary = board["summary"];
+  const { summary } = board;
   if (summary !== undefined && !object(summary))
     throw new Error(`${path}: board.summary must be an object`);
   const automatic = summary?.["automatic"] ?? false;
   if (typeof automatic !== "boolean")
-    throw new Error(`${path}: board.summary.automatic must be true or false`);
+    throw new TypeError(
+      `${path}: board.summary.automatic must be true or false`
+    );
   const selection = summary?.["selection"] ?? "luna";
   if (selection !== "luna" && selection !== "custom")
     throw new Error(`${path}: board.summary.selection must be luna or custom`);

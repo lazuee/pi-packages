@@ -1,9 +1,9 @@
 import { join } from "node:path";
 
-import {
-  type ExtensionAPI,
-  type ExtensionContext,
-  getAgentDir,
+import { getAgentDir } from "@earendil-works/pi-coding-agent";
+import type {
+  ExtensionAPI,
+  ExtensionContext,
 } from "@earendil-works/pi-coding-agent";
 
 import { createNotesActivation } from "./activation.js";
@@ -33,8 +33,12 @@ export async function createNotesRuntime(pi: ExtensionAPI, store: NotesStore) {
     lifecycle.windows.projectBranch(entries)
   );
   lifecycle.commitWindow = (ctx) => checkpoints.restore(ctx);
-  let refreshNested = () => {};
-  let refreshTools = () => {};
+  let refreshNested = () => {
+    /* empty */
+  };
+  let refreshTools = () => {
+    /* empty */
+  };
   const activation = createNotesActivation(pi, store, search, lifecycle, () => {
     refreshTools();
     refreshNested();

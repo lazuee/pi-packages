@@ -2,8 +2,11 @@ import type {
   ExtensionAPI,
   ExtensionContext,
 } from "@earendil-works/pi-coding-agent";
-import { decodeCursor, encodeCursor } from "@howaboua/agent-comms-core/paging";
 
+import {
+  decodeCursor,
+  encodeCursor,
+} from "../../vendor/comms/core/dist/paging.mjs";
 import { postCommsServerJson, requireCommsServer } from "../comms-server.js";
 import type { NotesLifecycle } from "./lifecycle.js";
 import { normalizeNoteParams, readNotes } from "./note-query.js";
@@ -98,10 +101,12 @@ export async function publishServerNote(
       manager.getLeafId() === base ||
       manager.getBranch().some((entry) => entry.id === base));
   const windowId = lifecycle.windows.current?.currentWindowId ?? "";
-  const runId = lifecycle.runId;
+  const { runId } = lifecycle;
   const pending = publishing.get(store);
   const operation = (async () => {
-    await pending?.catch(() => {});
+    await pending?.catch(() => {
+      /* empty */
+    });
     signal?.throwIfAborted();
     if (!stillOnBranch(leaf))
       throw new Error(

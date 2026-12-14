@@ -1,8 +1,10 @@
 import type { JsonObject } from "@earendil-works/pi-ai";
-import { defineTool, type ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { obj, type Static } from "@earendil-works/pi-schema";
-import { serializeBoardToolResult } from "@howaboua/agent-comms-core/response";
+import { defineTool } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { obj } from "@earendil-works/pi-schema";
+import type { Static } from "@earendil-works/pi-schema";
 
+import { serializeBoardToolResult } from "../../../vendor/comms/core/dist/response.mjs";
 import {
   BoardNestedParameters,
   BoardParameters,

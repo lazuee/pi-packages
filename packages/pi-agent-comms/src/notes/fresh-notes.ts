@@ -1,10 +1,9 @@
 import type { ToolCall, ToolResultMessage } from "@earendil-works/pi-ai";
-import {
-  buildSessionProjection,
-  type SessionEntry,
-} from "@earendil-works/pi-coding-agent";
+import { buildSessionProjection } from "@earendil-works/pi-coding-agent";
+import type { SessionEntry } from "@earendil-works/pi-coding-agent";
 
-import { NOTE_RECEIPT, type NoteReceipt, noteReceipt } from "./notes.js";
+import { NOTE_RECEIPT, noteReceipt } from "./notes.js";
+import type { NoteReceipt } from "./notes.js";
 import { isNoteSave } from "./query-input.js";
 
 export const NESTED_NOTE_OUTCOME = "notes-compaction:nested-write:v1";
@@ -76,7 +75,7 @@ export function hasPrecedingNoteWrite(
           (block) => block.type === "toolCall" && block.id === parentCallId
         )
     );
-    if (issuingCall < 0) return false;
+    if (issuingCall === -1) return false;
     const parents = new Set([parentCallId]);
     const initial = messages.find(
       (message) =>
@@ -113,7 +112,7 @@ export function hasPrecedingNoteWrite(
         (block) => block.type === "toolCall" && block.id === issuingCallId
       )
   );
-  if (request < 0) return false;
+  if (request === -1) return false;
   const groups = messages
     .slice(0, request + 1)
     .flatMap((message) =>
@@ -188,7 +187,7 @@ function noteEvidence(
         (!runId || receipt.runId === runId)
       )
     );
-  const messages = buildSessionProjection(run).messages;
+  const { messages } = buildSessionProjection(run);
   return { messages, receipts, outcomes: noteOutcomes(run, windowId, runId) };
 }
 
@@ -316,12 +315,12 @@ function completedWrites(
             codeCell(item)?.status !== "yielded"
         )
       : undefined;
-    const parents = new Set(
-      allResults
+    const parents = new Set([
+      ...allResults
         .filter((item) => cell && codeCell(item)?.id === cell.id)
-        .map((item) => item.toolCallId)
-    );
-    parents.add(result.toolCallId);
+        .map((item) => item.toolCallId),
+      result.toolCallId,
+    ]);
     const completed = outcomes.filter((item) => parents.has(item.parentCallId));
     const local = completed.filter((item) => item.origin !== "routed");
     if (local.length) {
@@ -373,7 +372,7 @@ function completedWrites(
 function codeCell(
   result: ToolResultMessage
 ): { id: string; status: unknown; failed: boolean } | undefined {
-  const details = result.details;
+  const { details } = result;
   if (
     !details ||
     typeof details !== "object" ||

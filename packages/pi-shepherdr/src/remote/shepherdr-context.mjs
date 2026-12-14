@@ -118,7 +118,7 @@ export async function requestContext(path, request, signal) {
   try {
     descriptor = JSON.parse(
       await (isDiscoveryProbe
-        ? readFile(path, { encoding: "utf8", signal })
+        ? readFile(path, { encoding: "utf-8", signal })
         : readReceiver(path, signal))
     );
   } catch (error) {

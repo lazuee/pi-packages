@@ -40,9 +40,9 @@ export async function describeAgentsActions(
       find: "query? status? machine?",
       focus:
         "target machine? voice? handoff? → move to a running session without assigning work",
-      spawn:
-        "agent_type label message name? machine? placement? workspace? cwd? base? blocking?" +
-        (boardAvailable ? " board_thread_id?" : ""),
+      spawn: `agent_type label message name? machine? placement? workspace? cwd? base? blocking?${
+        boardAvailable ? " board_thread_id?" : ""
+      }`,
       send: "target message|task wait?: boolean (task only) machine?",
       watch: "target enabled: true|false machine?",
       sharing: boardAvailable

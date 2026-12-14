@@ -10,7 +10,6 @@ import type {
 
 import {
   ATTACHMENT_CONTEXT_CHANGED,
-  type AttachmentRoute,
   attachmentOwner,
   attachmentRoutes,
   canonicalContextIdentity,
@@ -20,6 +19,7 @@ import {
   remapParams,
   remapResult,
 } from "./attachment-protocol.js";
+import type { AttachmentRoute } from "./attachment-protocol.js";
 import { NOTES_UNAVAILABLE } from "./notes-discovery.js";
 import {
   isContextUnavailable,
@@ -68,7 +68,7 @@ export class AttachmentNotes {
     this.validate(snapshot, identity);
   }
   checkTransport(value: unknown) {
-    if (Buffer.byteLength(JSON.stringify(value), "utf8") > 7 * 1024 * 1024)
+    if (Buffer.byteLength(JSON.stringify(value), "utf-8") > 7 * 1024 * 1024)
       throw new Error(
         "Checkpoints exceed transport limit. No attach or detach committed"
       );
@@ -113,7 +113,7 @@ export class AttachmentNotes {
         )
           throw new Error("Invalid persisted checkpoint response");
         snapshot = this.service().parse(result.entries, identity);
-        savedAt = result.savedAt;
+        ({ savedAt } = result);
         source = "persisted-owner-checkpoints";
       } catch (error) {
         unavailable = String(error);
@@ -129,11 +129,10 @@ export class AttachmentNotes {
     const details = {
       source,
       read_only: true,
-      captured_at:
-        new Date(snapshot.timestamp).toISOString().slice(0, 16) + "Z",
+      captured_at: `${new Date(snapshot.timestamp).toISOString().slice(0, 16)}Z`,
       ...(savedAt === undefined
         ? {}
-        : { saved_at: new Date(savedAt).toISOString().slice(0, 16) + "Z" }),
+        : { saved_at: `${new Date(savedAt).toISOString().slice(0, 16)}Z` }),
       ...(detached
         ? { detached: true }
         : {
@@ -218,7 +217,15 @@ export class AttachmentRouting {
       ),
     };
     let result: SharedContextResult;
-    if (!options.detachedNotes) {
+    if (options.detachedNotes) {
+      result = await this.notes.read(
+        next,
+        options.counterpart,
+        options.detachedNotes,
+        true,
+        async () => undefined
+      );
+    } else {
       try {
         result = await options.forwardLive(next);
       } catch (error) {
@@ -234,14 +241,6 @@ export class AttachmentRouting {
           error
         );
       }
-    } else {
-      result = await this.notes.read(
-        next,
-        options.counterpart,
-        options.detachedNotes,
-        true,
-        async () => undefined
-      );
     }
     return remapResult(result, options.counterpart.agentName, options.alias);
   }

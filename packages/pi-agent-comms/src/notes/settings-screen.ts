@@ -6,14 +6,10 @@ import {
   wrapTextWithAnsi,
 } from "@earendil-works/pi-tui";
 
-import {
-  openSessionPruningSettings,
-  type SessionPruningSettings,
-} from "./session-pruning-screen.js";
-import {
-  createNotesSettingsControls,
-  type NotesSettingsAction,
-} from "./settings-controls.js";
+import { openSessionPruningSettings } from "./session-pruning-screen.js";
+import type { SessionPruningSettings } from "./session-pruning-screen.js";
+import { createNotesSettingsControls } from "./settings-controls.js";
+import type { NotesSettingsAction } from "./settings-controls.js";
 import type { NotesSettings } from "./settings.js";
 
 type ScreenAction = NotesSettingsAction | "board";
@@ -82,7 +78,7 @@ export async function openNotesSettings(
       }
     );
     if (typeof action === "object") {
-      selected = action.selected;
+      ({ selected } = action);
       try {
         await options.save(action.settings);
       } catch (error) {

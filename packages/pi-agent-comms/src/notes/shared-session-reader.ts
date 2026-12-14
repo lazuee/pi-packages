@@ -8,13 +8,13 @@ import type { HistorySearch } from "./history-search.js";
 import { useHistory } from "./history.js";
 import { normalizeNoteParams, readNotes } from "./note-query.js";
 import { collectNotes } from "./notes.js";
-import { type SavedNotesSession } from "./saved-session.js";
+import type { SavedNotesSession } from "./saved-session.js";
 import {
-  type Identity,
   Snapshot,
   sameOwner,
   savedNotesIdentity,
 } from "./saved-sharing-records.js";
+import type { Identity } from "./saved-sharing-records.js";
 import type { NotesStore } from "./store.js";
 
 const snapshotValidator = compile(Snapshot);

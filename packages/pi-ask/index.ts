@@ -1,5 +1,4 @@
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { join } from "node:path";
 
 import type {
   ExtensionAPI,
@@ -14,11 +13,12 @@ import {
 } from "./ask/extension-messages.js";
 import { isAskDiscoveryInput, isSteeringAskInput } from "./ask/normalize.js";
 import { PENDING_ASK_ENTRY_TYPE, readPendingAsks } from "./ask/pending.js";
-import { createAskRuntime, createAskTool } from "./ask/tool.js";
+import type { createAskTool } from "./ask/tool.js";
+import { createAskRuntime } from "./ask/tool.js";
 
 export { createAskTool } from "./ask/tool.js";
 
-const PROMPTS_DIR = join(dirname(fileURLToPath(import.meta.url)), "prompts");
+const PROMPTS_DIR = join(import.meta.dirname, "prompts");
 const REALTIME_VOICE_PROMPT_CHANNEL =
   "@howaboua/pi-codex-conversion/realtime-voice-prompt/v1";
 const CODE_MODE_PACKAGE = "@howaboua/pi-codex-conversion";
@@ -88,9 +88,7 @@ async function registerAskInCodeMode(
     if (isMissingCodexModule(error, CODE_MODE_MODULE)) return;
     if (isOutdatedCodeModeExtension(error)) {
       throw new Error(
-        "Update " +
-          CODE_MODE_PACKAGE +
-          " to 3.0.24 or newer to use Pi Ask with it",
+        `Update ${CODE_MODE_PACKAGE} to 3.0.24 or newer to use Pi Ask with it`,
         { cause: error }
       );
     }

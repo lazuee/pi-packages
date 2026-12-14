@@ -1,25 +1,24 @@
-import {
-  type ExtensionAPI,
-  type ExtensionContext,
-  getSettingsListTheme,
+import { getSettingsListTheme } from "@earendil-works/pi-coding-agent";
+import type {
+  ExtensionAPI,
+  ExtensionContext,
 } from "@earendil-works/pi-coding-agent";
 import {
   Key,
   matchesKey,
-  type SettingItem,
   SettingsList,
   truncateToWidth,
   wrapTextWithAnsi,
 } from "@earendil-works/pi-tui";
+import type { SettingItem } from "@earendil-works/pi-tui";
 
 import {
-  type BoardMode,
-  type BoardScope,
   readBoardSummaryConfig,
   resolveBoardSummaryModel,
   resolvePiBoardServer,
   writeBoardSummarySelection,
 } from "../config.js";
+import type { BoardMode, BoardScope } from "../config.js";
 import { requestBoardConsolidation } from "../consolidation.js";
 import { binding } from "../identity.js";
 import type { BoardRuntime } from "../runtime/coordinator.js";

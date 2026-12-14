@@ -6,9 +6,9 @@ import type {
 } from "./context-sharing.js";
 import {
   readSavedNotesSession,
-  type SavedNotesSession,
   validateSavedNotesSession,
 } from "./saved-session.js";
+import type { SavedNotesSession } from "./saved-session.js";
 import { savedFamilyIdentity } from "./saved-sharing-records.js";
 import type { NotesStore } from "./store.js";
 

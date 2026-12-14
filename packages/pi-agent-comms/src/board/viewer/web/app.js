@@ -22,7 +22,7 @@ const { refresh, moreThreads, moreReplies } = createUpdates(renderer);
 
 $("boards").onchange = () => run(() => loadBoard($("boards").value));
 $("author").onchange = () =>
-  void run(async () => {
+  run(async () => {
     state.author = $("author").value;
     await loadList();
   });
@@ -35,12 +35,12 @@ $("search-form").onsubmit = (event) => {
   });
 };
 $("search-full").onchange = () =>
-  void run(async () => {
+  run(async () => {
     state.searchFull = $("search-full").checked;
     await loadList();
   });
 $("full-discussion").onchange = () =>
-  void run(() => openThread(state.thread, $("full-discussion").checked));
+  run(() => openThread(state.thread, $("full-discussion").checked));
 $("refresh").onclick = () => run(() => refresh(true));
 $("back").onclick = () => {
   document.body.classList.remove("detail-open");

@@ -1,11 +1,11 @@
 import { randomUUID } from "node:crypto";
 
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
-import {
-  buildSessionContext,
-  type ExtensionAPI,
-  type ExtensionContext,
-  type SessionEntry,
+import { buildSessionContext } from "@earendil-works/pi-coding-agent";
+import type {
+  ExtensionAPI,
+  ExtensionContext,
+  SessionEntry,
 } from "@earendil-works/pi-coding-agent";
 // An optional host projects the same durable records in inference, compaction and replay.
 const BRIEFING = "codex-context-briefing";
@@ -81,9 +81,9 @@ export function contextBriefingWindow(
   return compaction > boundary
     ? branch[compaction]!.id
     : (windowId ??
-        (boundary >= 0
-          ? briefingIdentity(branch[boundary]!)?.currentWindowId
-          : undefined) ??
+        (boundary === -1
+          ? undefined
+          : briefingIdentity(branch[boundary]!)?.currentWindowId) ??
         ctx.sessionManager.getSessionId());
 }
 
@@ -97,7 +97,7 @@ export function hasContextRollover(ctx: ExtensionContext): boolean {
 /** Consume owner-authored identities without depending on an optional runtime. */
 function briefingIdentity(entry: SessionEntry) {
   if (entry.type !== "custom_message") return;
-  const details = entry.details;
+  const { details } = entry;
   if (!details || typeof details !== "object") return;
   let identity: unknown;
   if (
@@ -108,7 +108,7 @@ function briefingIdentity(entry: SessionEntry) {
     details.kind === "window" &&
     "identity" in details
   )
-    identity = details.identity;
+    ({ identity } = details);
   else if (
     entry.customType === "codex-context-window" &&
     "contextManagement" in details &&
@@ -195,12 +195,12 @@ function projectNative(
   });
   const reconstructed = buildSessionContext(entries).messages;
   const positions = new Map<string, number[]>();
-  messages.forEach((message, index) => {
+  for (const [index, message] of messages.entries()) {
     const key = messageKey(message);
     const indices = positions.get(key) ?? [];
     indices.push(index);
     positions.set(key, indices);
-  });
+  }
   const insertions = new Map<number, NativeMessage[]>();
   let pending: NativeMessage[] = [];
   let last = messages[0]?.role === "system" ? 0 : -1;
@@ -221,9 +221,13 @@ function projectNative(
     }
   }
   insert(last + 1);
-  return messages
-    .flatMap((message, index) => [...(insertions.get(index) ?? []), message])
-    .concat(insertions.get(messages.length) ?? []);
+  return [
+    ...messages.flatMap((message, index) => [
+      ...(insertions.get(index) ?? []),
+      message,
+    ]),
+    ...(insertions.get(messages.length) ?? []),
+  ];
 }
 
 type NativeMessage = ReturnType<typeof buildSessionContext>["messages"][number];

@@ -1,11 +1,13 @@
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 
-import { binding, type BoardBinding } from "../identity.js";
+import type * as BoardKernelModule from "../../../vendor/comms/core/dist/pi.mjs";
+import { binding } from "../identity.js";
+import type { BoardBinding } from "../identity.js";
 import type { BoardEnvelope } from "../protocol.js";
 
 type Notice = Extract<BoardEnvelope, { operation: "board-notify" }>["notice"];
-type BoardKernel = typeof import("@howaboua/agent-comms-core/pi");
-type OwnerScope = {
+type BoardKernel = typeof BoardKernelModule;
+interface OwnerScope {
   key: string;
   lifetime: AbortController;
   revision: number;
@@ -14,7 +16,7 @@ type OwnerScope = {
   interval?: ReturnType<typeof setInterval>;
   polling?: Promise<void>;
   previousStop?: Promise<void>;
-};
+}
 
 const INTERVAL_MS = 2000;
 
@@ -55,25 +57,26 @@ export class BoardExternalNotices {
       await this.stop();
       return;
     }
-    let scope = this.scope;
+    let { scope } = this;
     let previous: Promise<void> | undefined;
     if (scope?.key !== key) {
       previous = this.stop();
-      scope = this.scope = {
+      scope = {
         key,
         lifetime: new AbortController(),
         revision: 0,
         previousStop: previous,
       };
+      this.scope = scope;
     }
     const revision = ++scope.revision;
-    const refs = [...members].sort();
+    const refs = [...members].toSorted();
     const directory = JSON.stringify([refs, aliases]);
     if (directory === scope.directory) return;
     try {
       await previous;
       delete scope.previousStop;
-      const kernel = await import("@howaboua/agent-comms-core/pi");
+      const kernel = await import("../../../vendor/comms/core/dist/pi.mjs");
       if (
         scope.lifetime.signal.aborted ||
         revision !== scope.revision ||
@@ -146,7 +149,7 @@ export class BoardExternalNotices {
   }
 
   async stop() {
-    const scope = this.scope;
+    const { scope } = this;
     if (!scope) return;
     this.scope = undefined;
     this.warning = undefined;

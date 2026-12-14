@@ -114,8 +114,9 @@ export function cleanupHeader(file) {
       if (!read) throw new Error("The saved session header is incomplete.");
       position += read;
       const end = buffer.subarray(0, read).indexOf(10);
-      pieces.push(buffer.subarray(0, end < 0 ? read : end));
-      if (end >= 0) return JSON.parse(Buffer.concat(pieces).toString("utf8"));
+      pieces.push(buffer.subarray(0, end === -1 ? read : end));
+      if (end !== -1)
+        return JSON.parse(Buffer.concat(pieces).toString("utf-8"));
     }
   } finally {
     closeSync(fd);

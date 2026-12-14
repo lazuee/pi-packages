@@ -2,7 +2,6 @@ import type {
   ExtensionAPI,
   ExtensionContext,
 } from "@earendil-works/pi-coding-agent";
-import type * as AgentRelationship from "@howaboua/pi-codex-conversion/agent-relationship";
 import { discoverCodexAgentRelationships } from "@howaboua/pi-codex-wire/agent-relationship";
 import type {
   SavedSessionLoader,
@@ -129,13 +128,12 @@ export async function registerSharedAgentContext(
         context: ExtensionContext,
         request: SharedContextRequest,
         signal?: AbortSignal
-      ) => {
-        return shared.handle(
+      ) =>
+        shared.handle(
           context,
           { operation: "context", request, visited: [] },
           signal
-        ) as Promise<SharedContextResult>;
-      }
+        ) as Promise<SharedContextResult>
     );
   };
   pi.on("session_start", async () => {

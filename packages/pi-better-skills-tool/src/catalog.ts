@@ -1,15 +1,9 @@
 import { Buffer } from "node:buffer";
 
-import {
-  type CatalogSkill,
-  discoverVisibleSkills,
-  type SkillDiscoveryOptions,
-} from "./discovery.js";
-import {
-  readSkillPackage,
-  type SkillRead,
-  type SkillReadOutput,
-} from "./skill-package.js";
+import { discoverVisibleSkills } from "./discovery.js";
+import type { CatalogSkill, SkillDiscoveryOptions } from "./discovery.js";
+import { readSkillPackage } from "./skill-package.js";
+import type { SkillRead, SkillReadOutput } from "./skill-package.js";
 
 export type { LoadedSkill } from "./discovery.js";
 
@@ -31,11 +25,13 @@ interface SkillsRequest {
 
 function parseRequest(input: unknown): SkillsRequest {
   if (typeof input !== "string")
-    throw new Error("skills expects a string command");
+    throw new TypeError("skills expects a string command");
   const offsetMatch = input.match(/(?:^|\s+)--offset\s+(\d+)\s*$/);
   const offset = offsetMatch ? Number(offsetMatch[1]) : 0;
   if (!Number.isSafeInteger(offset))
-    throw new Error("--offset expects a non-negative safe integer byte offset");
+    throw new TypeError(
+      "--offset expects a non-negative safe integer byte offset"
+    );
   const command = offsetMatch ? input.slice(0, offsetMatch.index) : input;
   if (/(?:^|\s)--offset(?:\s|$)/.test(command))
     throw new Error("Use --offset <byte> once at the end of the command");
@@ -92,18 +88,15 @@ function formatSkillList(
 ): string {
   const availableCategories = [
     ...new Set(skills.flatMap(({ category }) => (category ? [category] : []))),
-  ].sort();
+  ].toSorted();
   const unknown = requestedCategories.filter(
     (category) => !availableCategories.includes(category)
   );
   if (unknown.length) {
     throw new Error(
-      "Unknown categor" +
-        (unknown.length === 1 ? "y" : "ies") +
-        ": " +
-        unknown.join(", ") +
-        ". Available: " +
-        (availableCategories.join(", ") || "none")
+      `Unknown categor${unknown.length === 1 ? "y" : "ies"}: ${unknown.join(
+        ", "
+      )}. Available: ${availableCategories.join(", ") || "none"}`
     );
   }
   const selected = requestedCategories.length
@@ -123,14 +116,14 @@ function formatSkillList(
   }
   const lines = topLevel.map(
     (skill) =>
-      `- ${skill.name}: ${skill.description.replace(/\s+/g, " ").trim()}`
+      `- ${skill.name}: ${skill.description.replaceAll(/\s+/g, " ").trim()}`
   );
   if (topLevel.length && groups.size) lines.push("");
   for (const [category, categorySkills] of groups) {
-    lines.push(`# ${category.replace(/-/g, " ").toUpperCase()}`);
+    lines.push(`# ${category.replaceAll("-", " ").toUpperCase()}`);
     for (const skill of categorySkills) {
       lines.push(
-        `- ${skill.name}: ${skill.description.replace(/\s+/g, " ").trim()}`
+        `- ${skill.name}: ${skill.description.replaceAll(/\s+/g, " ").trim()}`
       );
     }
   }
@@ -163,7 +156,7 @@ function boundedOutput(result: SkillReadOutput, request: SkillsRequest) {
   });
   if (bytes.length - offset <= MAX_OUTPUT_BYTES)
     return page(
-      offset === 0 ? output : bytes.subarray(offset).toString("utf8"),
+      offset === 0 ? output : bytes.subarray(offset).toString("utf-8"),
       bytes.length
     );
   const command = formatCommand(request.commands);
@@ -171,7 +164,7 @@ function boundedOutput(result: SkillReadOutput, request: SkillsRequest) {
     `\n\n---\nIncomplete: bytes ${offset}-${end} of ${bytes.length}. Continue:\n${command ? `${command} ` : ""}--offset ${end}`;
   let end = offset + MAX_OUTPUT_BYTES - Buffer.byteLength(footer(bytes.length));
   while (((bytes[end] ?? 0) & 0xc0) === 0x80) end--;
-  return page(bytes.subarray(offset, end).toString("utf8") + footer(end), end);
+  return page(bytes.subarray(offset, end).toString("utf-8") + footer(end), end);
 }
 
 export function runSkills(input: unknown, options?: SkillDiscoveryOptions) {

@@ -8,12 +8,11 @@ import {
   registerBoardActivityRenderer,
 } from "../activity.js";
 import {
-  type BoardMode,
-  type BoardScope,
   resolvePiBoardServer,
   writeBoardModeConfig,
   writeBoardSummaryAutomatic,
 } from "../config.js";
+import type { BoardMode, BoardScope } from "../config.js";
 import { registerContextBriefing } from "../context-briefing.js";
 import { parseBoardRequest } from "../contract.js";
 import { preparePolicyMessage } from "../delivery.js";
@@ -25,8 +24,9 @@ import {
   saveBoardMode,
 } from "../identity.js";
 import type { BoardAdapter } from "../integration.js";
-import { type BoardEnvelope } from "../protocol.js";
-import { type BoardEngine, createBoardEngine } from "./engine.js";
+import type { BoardEnvelope } from "../protocol.js";
+import { createBoardEngine } from "./engine.js";
+import type { BoardEngine } from "./engine.js";
 import { BoardOwner } from "./owner.js";
 import { BoardRouting } from "./routing.js";
 import { PiServerBoardClient } from "./server-client.js";
@@ -165,7 +165,13 @@ export class BoardRuntime {
   }
   async promptCatchup(ctx: ExtensionContext) {
     const mode = this.mode(ctx);
-    if (mode === "off") return { content: "", accepted() {} };
+    if (mode === "off")
+      return {
+        content: "",
+        accepted() {
+          /* empty */
+        },
+      };
     if (mode === "server") {
       await this.ensureEngine();
       return this.ensureServerClient().catchup(this.pi, ctx, (c, e) =>

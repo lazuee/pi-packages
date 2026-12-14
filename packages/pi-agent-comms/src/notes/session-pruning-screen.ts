@@ -1,7 +1,5 @@
-import {
-  type ExtensionContext,
-  getSettingsListTheme,
-} from "@earendil-works/pi-coding-agent";
+import { getSettingsListTheme } from "@earendil-works/pi-coding-agent";
+import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import {
   SettingsList,
   truncateToWidth,
@@ -9,12 +7,8 @@ import {
 } from "@earendil-works/pi-tui";
 
 import type { SessionPruningInteraction } from "./session-pruning.js";
-import {
-  CONVERSATION_DAYS,
-  HISTORY_WINDOWS,
-  RESTART_NOTICE,
-  type SessionPruningPolicy,
-} from "./store.js";
+import { CONVERSATION_DAYS, HISTORY_WINDOWS, RESTART_NOTICE } from "./store.js";
+import type { SessionPruningPolicy } from "./store.js";
 
 export interface SessionPruningSettings {
   get: () => SessionPruningPolicy;
@@ -152,13 +146,13 @@ export async function openSessionPruningSettings(
           ...wrap(
             progressMessage ?? "↑/↓ select · Enter/Space change · Esc back"
           ).map((line) =>
-            theme.fg(progressMessage !== undefined ? "accent" : "dim", line)
+            theme.fg(progressMessage === undefined ? "dim" : "accent", line)
           ),
-          ...(progressMessage !== undefined
-            ? wrap("Please wait; settings and closing are paused.").map(
+          ...(progressMessage === undefined
+            ? []
+            : wrap("Please wait; settings and closing are paused.").map(
                 (line) => theme.fg("dim", line)
-              )
-            : []),
+              )),
           rule,
         ].map((line) => truncateToWidth(line, width, ""));
       },

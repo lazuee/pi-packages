@@ -49,7 +49,7 @@ async function dispatchExtensionReply(
     );
   const result = await claimed;
   if (typeof result !== "string")
-    throw new Error(
+    throw new TypeError(
       "Invalid extension reply receipt. Inspect the target before retrying"
     );
   return result;

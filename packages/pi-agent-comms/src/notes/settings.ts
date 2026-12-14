@@ -71,7 +71,7 @@ function readSettings(path: string, settings: unknown): NotesSettings {
   const normalCompaction =
     "normalCompaction" in settings ? settings.normalCompaction : false;
   if (typeof normalCompaction !== "boolean")
-    throw new Error(
+    throw new TypeError(
       "Invalid notes settings. Save a setting in /notes, then reload Pi."
     );
   const active = "active" in settings ? settings.active : "all";
@@ -107,7 +107,7 @@ function readSettings(path: string, settings: unknown): NotesSettings {
   const rankedHistorySearch =
     "rankedHistorySearch" in settings ? settings.rankedHistorySearch : false;
   if (typeof rankedHistorySearch !== "boolean")
-    throw new Error(
+    throw new TypeError(
       `Invalid rankedHistorySearch in ${path}. Use true or false, then reload Pi.`
     );
   const newWindowRequests =
@@ -125,7 +125,7 @@ function readSettings(path: string, settings: unknown): NotesSettings {
       ? settings.taskCompletionRollover
       : false;
   if (typeof taskCompletionRollover !== "boolean")
-    throw new Error(
+    throw new TypeError(
       "Invalid task-completion rollover setting. Choose on or off in /notes."
     );
   if (

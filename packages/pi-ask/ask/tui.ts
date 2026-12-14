@@ -11,12 +11,11 @@ import {
   saveCustomSelection,
 } from "./state.js";
 import {
-  type AskUiState,
-  type EditingKind,
   handleAskEditingInput,
   handleAskNavigationInput,
   handleAskPromptInput,
 } from "./tui-input.js";
+import type { AskUiState, EditingKind } from "./tui-input.js";
 import {
   renderAskPrompt,
   renderAskReview,

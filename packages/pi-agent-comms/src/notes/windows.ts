@@ -2,11 +2,11 @@ import { randomUUID } from "node:crypto";
 
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import { getCurrentSystemMessage } from "@earendil-works/pi-ai";
-import {
-  sessionEntryToContextMessages,
-  type CustomMessageEntryDraft,
-  type ExtensionContext,
-  type SessionEntry,
+import { sessionEntryToContextMessages } from "@earendil-works/pi-coding-agent";
+import type {
+  CustomMessageEntryDraft,
+  ExtensionContext,
+  SessionEntry,
 } from "@earendil-works/pi-coding-agent";
 
 import type { NotesBridge, WindowIdentity } from "./bridge.js";
@@ -22,9 +22,9 @@ import {
   renderTaskBoundaryReminder,
   taskBoundaryEligible,
   WINDOW_MESSAGE,
-  type WindowDetails,
   windowDetails,
 } from "./window-message.js";
+import type { WindowDetails } from "./window-message.js";
 
 export {
   registerWindowRenderer,
@@ -214,7 +214,7 @@ export class Windows {
         );
       });
       if (
-        summary < 0 ||
+        summary === -1 ||
         messages[0]?.role !== "system" ||
         !entry ||
         !details ||
@@ -222,7 +222,7 @@ export class Windows {
         hasIdentity
       )
         return [...messages];
-      const timestamp = messages[summary]!.timestamp;
+      const { timestamp } = messages[summary]!;
       if (
         this.restoredIdentity?.entryId !== entry.id ||
         this.restoredIdentity.timestamp !== timestamp ||
@@ -273,7 +273,7 @@ export class Windows {
         );
       if (details?.kind === "window" && details.trim) {
         boundary = i;
-        tail = details.tail;
+        ({ tail } = details);
       }
     }
     if (boundary < 0) return [...messages];
@@ -322,7 +322,7 @@ export class Windows {
       const details = windowDetails(entries[i]!);
       if (details?.kind === "window" && details.trim) {
         boundary = i;
-        tail = details.tail;
+        ({ tail } = details);
         summarized = false;
       }
       // Normal Pi/PCC compaction has already chosen its own checkpoint.

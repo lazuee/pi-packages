@@ -3,8 +3,8 @@ import type {
   ExtensionAPI,
   ExtensionContext,
 } from "@earendil-works/pi-coding-agent";
-import { parseCanonicalNotePath } from "@howaboua/agent-comms-core/notes-store";
 
+import { parseCanonicalNotePath } from "../../vendor/comms/core/dist/notes-store.mjs";
 import {
   contextAgentIdentity,
   contextAgentNames,
@@ -144,25 +144,28 @@ export function createQueryExecutor(
     const target = contextTargetAgent("notes", raw, identity.agentName);
     const isOtherAgent = !aliases.includes(target);
 
-    if (!shared && isOtherAgent && MUTATION_ACTIONS.has(publicAction)) {
-      if (lifecycle.bridge?.route) {
-        try {
-          const routed = await lifecycle.bridge.route(
-            { namespace: "notes", params: raw },
-            callId,
-            ctx,
-            signal
-          );
-          if (routed)
-            return {
-              ...routed,
-              ...noteResult(routed.structuredContent),
-              details: routed.details,
-            };
-        } catch (error) {
-          signal?.throwIfAborted();
-          if (!sharedNotesUnavailable(error)) throw error;
-        }
+    if (
+      !shared &&
+      isOtherAgent &&
+      MUTATION_ACTIONS.has(publicAction) &&
+      lifecycle.bridge?.route
+    ) {
+      try {
+        const routed = await lifecycle.bridge.route(
+          { namespace: "notes", params: raw },
+          callId,
+          ctx,
+          signal
+        );
+        if (routed)
+          return {
+            ...routed,
+            ...noteResult(routed.structuredContent),
+            details: routed.details,
+          };
+      } catch (error) {
+        signal?.throwIfAborted();
+        if (!sharedNotesUnavailable(error)) throw error;
       }
     }
 
@@ -174,7 +177,7 @@ export function createQueryExecutor(
       filter === "all" ||
       filter === "*";
     const browse = publicAction === "list" || publicAction === "search";
-    const path = serverRequest["path"];
+    const { path } = serverRequest;
     const absolute = typeof path === "string" && path.startsWith("/");
     const ownRead =
       publicAction === "read" &&

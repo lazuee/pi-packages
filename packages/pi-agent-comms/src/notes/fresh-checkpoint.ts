@@ -66,7 +66,7 @@ export class FreshCheckpoint {
     this.take()?.finish(new Error("Session changed during checkpoint"));
   }
   take(): Checkpoint | undefined {
-    const checkpoint = this.checkpoint;
+    const { checkpoint } = this;
     this.checkpoint = undefined;
     return checkpoint;
   }

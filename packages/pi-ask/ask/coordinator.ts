@@ -4,7 +4,8 @@ import type { AskPrompt, AskResponse, PendingAsk } from "./contracts.js";
 import { normalizeResponses, summarizeResponses } from "./normalize.js";
 import type { PendingAskUpdate } from "./pending.js";
 import { askWithPiUi } from "./pi-ui.js";
-import { AskRequests, type RequestChange } from "./requests.js";
+import { AskRequests } from "./requests.js";
+import type { RequestChange } from "./requests.js";
 import { askInTui } from "./tui.js";
 
 type AskInComposer = (

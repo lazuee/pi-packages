@@ -62,7 +62,7 @@ export async function rollbackCreatedLocation(
   } catch (cleanupError) {
     throw new Error(
       `${cause instanceof Error ? cause.message : String(cause)}; rollback also failed: ${cleanupError instanceof Error ? cleanupError.message : String(cleanupError)}`,
-      { cause }
+      { cause: cleanupError }
     );
   }
   throw new RolledBackAgentLaunchError(cause);

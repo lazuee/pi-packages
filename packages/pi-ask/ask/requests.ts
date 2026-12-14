@@ -174,11 +174,11 @@ export class AskRequests {
       if (!error || !entry.request.steering)
         this.onChange?.({ state: "closed", id });
       entry.finish(error ? { error } : { message: "Answer accepted" });
-    } catch (failure) {
+    } catch (error_) {
       entry.finish({
-        error: `Response received, but question state could not be saved: ${String(failure)}`,
+        error: `Response received, but question state could not be saved: ${String(error_)}`,
       });
-      throw failure;
+      throw error_;
     }
   }
 

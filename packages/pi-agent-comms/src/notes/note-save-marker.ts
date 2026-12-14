@@ -109,7 +109,7 @@ export function registerNoteSaveMarkers(
         (entry) =>
           entry.type === "custom" && entry.customType === NOTE_SAVE_MARKER
       );
-      if (marker < 0) return;
+      if (marker === -1) return;
       const promptIndex = branch.findIndex(
         (entry, index) =>
           index > marker &&

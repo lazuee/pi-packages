@@ -9,23 +9,22 @@ import type {
 import type { CommsFeature } from "../guidance.js";
 import { commsSettingsPath } from "../settings-file.js";
 import type { OpenSettings } from "../settings-navigation.js";
-import { createNotesRuntime, type NotesRuntime } from "./index.js";
+import { createNotesRuntime } from "./index.js";
+import type { NotesRuntime } from "./index.js";
 import {
   admitSessionCleanup,
   previousCleanupFailure,
 } from "./session-pruning-exit.mjs";
 import { cleanupStatus } from "./session-pruning-state.mjs";
-import {
-  createNotesSettings,
-  type NotesSettingsOwner,
-} from "./settings-command.js";
+import { createNotesSettings } from "./settings-command.js";
+import type { NotesSettingsOwner } from "./settings-command.js";
 import {
   loadNotesSettings,
   modelIsActive,
-  type NotesSettings,
   notesDataDir,
   writeSettings,
 } from "./settings.js";
+import type { NotesSettings } from "./settings.js";
 import type { NotesStore } from "./store.js";
 
 /** Dormant sessions need only settings; saved continuity still owns its history cuts. */
@@ -97,7 +96,9 @@ export function createNotesFeature(
       process.kill(process.pid, "SIGTERM");
     }
     // Do not finish binding or start an initial prompt/tree while exiting.
-    await new Promise<never>(() => {});
+    await new Promise<never>(() => {
+      /* empty */
+    });
   };
   const ensureStore = () =>
     (storage ??= (async () => {
@@ -138,14 +139,13 @@ export function createNotesFeature(
   const open = async (
     ctx: ExtensionCommandContext,
     initial: "notes" | "roles" = "notes"
-  ) => {
-    return createNotesSettings(
+  ) =>
+    createNotesSettings(
       owner,
       await ensureStore(),
       commsSettingsPath(),
       Boolean(openSettings)
     )(ctx, initial);
-  };
   const routeSettings: OpenSettings =
     openSettings ??
     (async (ctx) => {

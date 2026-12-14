@@ -1,9 +1,7 @@
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 
-import {
-  type BoardServerConfig,
-  resolvePiBoardServer,
-} from "./board/config.js";
+import { resolvePiBoardServer } from "./board/config.js";
+import type { BoardServerConfig } from "./board/config.js";
 
 export function requireCommsServer(
   ctx: ExtensionContext,

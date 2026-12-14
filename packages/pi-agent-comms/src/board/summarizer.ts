@@ -1,10 +1,10 @@
 import { randomUUID } from "node:crypto";
 
 import type { UserMessage } from "@earendil-works/pi-ai";
-import {
-  type ExtensionAPI,
-  type ExtensionContext,
-  estimateTokens,
+import { estimateTokens } from "@earendil-works/pi-coding-agent";
+import type {
+  ExtensionAPI,
+  ExtensionContext,
 } from "@earendil-works/pi-coding-agent";
 
 import { minuteTimestamp } from "../timestamps.js";
@@ -24,7 +24,7 @@ async function snapshot(
   thread: string,
   expectedClosure: string
 ) {
-  const { BoardStore } = await import("@howaboua/agent-comms-core/storage");
+  const { BoardStore } = await import("../../vendor/comms/core/dist/store.mjs");
   const store = new BoardStore(own.databasePath, false);
   try {
     store.db.exec("BEGIN");
@@ -142,14 +142,14 @@ export class BoardSummarizer {
       estimateTokens(message) +
       estimateTokens({ ...message, content: SYSTEM_PROMPT });
     const remaining =
-      model.contextWindow > 0 ? model.contextWindow - estimate : 16384;
+      model.contextWindow > 0 ? model.contextWindow - estimate : 16_384;
     if (remaining <= 0)
       throw new Error(
         "The full thread is estimated to exceed this model's context; choose a larger-context model in /board settings"
       );
     const maxTokens = Math.min(
-      16384,
-      model.maxTokens > 0 ? model.maxTokens : 16384,
+      16_384,
+      model.maxTokens > 0 ? model.maxTokens : 16_384,
       remaining
     );
     ctx.ui.notify(`Summarizing Board thread ${thread}`, "info");
@@ -211,7 +211,8 @@ export class BoardSummarizer {
       .map((part) => part.text)
       .join("\n")
       .trim();
-    const { BoardStore } = await import("@howaboua/agent-comms-core/storage");
+    const { BoardStore } =
+      await import("../../vendor/comms/core/dist/store.mjs");
     signal.throwIfAborted();
     const store = new BoardStore(own.databasePath, true);
     try {

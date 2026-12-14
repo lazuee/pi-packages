@@ -3,16 +3,15 @@ import type {
   ExtensionContext,
 } from "@earendil-works/pi-coding-agent";
 
-import { readConfig, type SuggestionConfig } from "./src/config.js";
+import { readConfig } from "./src/config.js";
+import type { SuggestionConfig } from "./src/config.js";
 import {
   conversationSnapshot,
   isHumanTui,
   suggestionContextLeaf,
 } from "./src/context.js";
-import {
-  attachSuggestionEditor,
-  type SuggestionEditorHandle,
-} from "./src/editor.js";
+import { attachSuggestionEditor } from "./src/editor.js";
+import type { SuggestionEditorHandle } from "./src/editor.js";
 import { Predictions } from "./src/prediction.js";
 import { showSettings } from "./src/settings.js";
 

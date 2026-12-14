@@ -1,8 +1,8 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
-import {
-  sessionEntryToContextMessages,
-  type ExtensionContext,
-  type SessionEntry,
+import { sessionEntryToContextMessages } from "@earendil-works/pi-coding-agent";
+import type {
+  ExtensionContext,
+  SessionEntry,
 } from "@earendil-works/pi-coding-agent";
 
 import { lastSavedGroup, NOTES_RUN_ENTRY } from "./fresh-notes.js";
@@ -104,7 +104,7 @@ export function projectTailEntry(
     entry.type !== "branch_summary"
   )
     return entry;
-  const original = sessionEntryToContextMessages(entry)[0];
+  const [original] = sessionEntryToContextMessages(entry);
   if (!original) return entry;
   const message = projectTailMessage(original, mode, completeCalls);
   if (message === original) return entry;
@@ -130,7 +130,7 @@ export function* branchBackwards(manager: ExtensionContext["sessionManager"]) {
 
 export function readSettlement(entry: SessionEntry, windowId: string) {
   if (entry.type !== "custom" || entry.customType !== SETTLEMENT_ENTRY) return;
-  const data = entry.data;
+  const { data } = entry;
   if (
     data &&
     typeof data === "object" &&
@@ -152,7 +152,7 @@ export function readSettlement(entry: SessionEntry, windowId: string) {
 
 function runMarker(entry: SessionEntry): string | undefined {
   if (entry.type !== "custom" || entry.customType !== NOTES_RUN_ENTRY) return;
-  const data = entry.data;
+  const { data } = entry;
   if (
     data &&
     typeof data === "object" &&
@@ -170,7 +170,7 @@ export function currentRun(
   for (const entry of branchBackwards(manager)) {
     run.push(entry);
     const marker = runMarker(entry);
-    if (marker) return marker === runId ? run.reverse() : undefined;
+    if (marker) return marker === runId ? run.toReversed() : undefined;
   }
 }
 
@@ -222,11 +222,12 @@ export function findRolloverTail(
     const runId = runMarker(entry);
     if (runId) {
       const group =
-        terminal && savedGroup(run.reverse(), windowId, runId, terminal);
+        terminal && savedGroup(run.toReversed(), windowId, runId, terminal);
       if (group) return { mode, ...group };
       if (cut) break;
       run = [];
-      settlement = terminal = undefined;
+      settlement = undefined;
+      terminal = undefined;
     } else if (!cut) {
       settlement ??= readSettlement(entry, windowId);
       if (settlement && entry.id === settlement.completedEntryId)

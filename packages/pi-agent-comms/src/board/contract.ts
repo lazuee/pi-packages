@@ -6,4 +6,4 @@ export {
   parseBoardRequestForPi as parseBoardRequest,
   piBoardHelp as boardHelp,
   type PiBoardParams as BoardParams,
-} from "@howaboua/agent-comms-core/contract";
+} from "../../vendor/comms/core/dist/contract.mjs";

@@ -1,4 +1,5 @@
-import { createReadStream, type Stats, statSync } from "node:fs";
+import { createReadStream, statSync } from "node:fs";
+import type { Stats } from "node:fs";
 import { createInterface } from "node:readline";
 
 import type {
@@ -224,9 +225,8 @@ export async function planSessionPruning(
       queue.push(id);
     }
   };
-  for (let offset = 0; offset < queue.length; offset++) {
-    const id = queue[offset];
-    const node = id === undefined ? undefined : index.get(id);
+  for (const id of queue) {
+    const node = index.get(id);
     if (!node) continue;
     if (node.result) {
       for (const call of calls.get(node.result) ?? []) keep(call);
@@ -248,7 +248,7 @@ export async function planSessionPruning(
     before: source.size,
     after: 0,
     changed: 0,
-    opaque: [...opaque].sort(),
+    opaque: [...opaque].toSorted(),
   };
   await scanSession(path, source.size, (entry, raw) => {
     const rewritten =

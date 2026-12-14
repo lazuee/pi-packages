@@ -59,7 +59,12 @@ const SHARING_ENTRIES = new Set([
   "shepherdr-attachment-detached",
 ]);
 
-/** @param {import("node:fs/promises").FileHandle} file @param {number} size @param {AbortSignal} [signal] */
+/**
+ * @param {import("node:fs/promises").FileHandle} file
+ * @param {number} size
+ * @param {AbortSignal} [signal]
+ * @yields {Buffer} Complete lines, from the end.
+ */
 async function* reverseChunks(file, size, signal) {
   let position = size;
   while (position > 0) {
@@ -90,7 +95,14 @@ const TOO_LARGE =
 
 /** @typedef {{recordBytes:number, retainedBytes:number, retainedRecords:number}} SavedHistoryLimits */
 
-/** @param {import("node:fs/promises").FileHandle} file @param {number} size @param {import("node:crypto").Hash} hash @param {AbortSignal | undefined} signal @param {number} maxLineBytes */
+/**
+ * @param {import("node:fs/promises").FileHandle} file
+ * @param {number} size
+ * @param {import("node:crypto").Hash} hash
+ * @param {AbortSignal | undefined} signal
+ * @param {number} maxLineBytes
+ * @yields {Buffer} File chunks, from the end.
+ */
 async function* reverseLines(file, size, hash, signal, maxLineBytes) {
   /** @type {Buffer[]} */
   let parts = [];
@@ -106,7 +118,7 @@ async function* reverseLines(file, size, hash, signal, maxLineBytes) {
       // fragments only at the newline, rather than recopying a growing line.
       if (parts.length) {
         parts.push(tail);
-        yield Buffer.concat(parts.reverse());
+        yield Buffer.concat(parts.toReversed());
         parts = [];
         partBytes = 0;
       } else yield tail;
@@ -118,7 +130,7 @@ async function* reverseLines(file, size, hash, signal, maxLineBytes) {
       parts.push(chunk.subarray(0, end));
     }
   }
-  yield Buffer.concat(parts.reverse());
+  yield Buffer.concat(parts.toReversed());
 }
 
 /** Read only recorded session paths. Identity is session-wide; notes follow the active parent chain. */
@@ -176,7 +188,7 @@ async function readSnapshot(path, signal, history, limits) {
       /** @type {unknown} */
       let entry;
       try {
-        entry = JSON.parse(line.toString("utf8"));
+        entry = JSON.parse(line.toString("utf-8"));
       } catch {
         throw new Error(
           "Saved notes are being updated. Retry after the session settles."
@@ -254,8 +266,8 @@ async function readSnapshot(path, signal, history, limits) {
       throw new Error("Saved notes have an incomplete session branch");
     return {
       threadId,
-      entries: entries.reverse(),
-      branch: branch.reverse(),
+      entries: entries.toReversed(),
+      branch: branch.toReversed(),
       savedAt: before.mtimeMs,
     };
   } finally {

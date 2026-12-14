@@ -5,11 +5,11 @@ import {
   num,
   obj,
   opt,
-  type Static,
   str,
   union,
   unknown,
 } from "@earendil-works/pi-schema";
+import type { Static } from "@earendil-works/pi-schema";
 
 import {
   CONTEXT_AGENT_PATTERN,

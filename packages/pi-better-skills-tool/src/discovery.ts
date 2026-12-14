@@ -1,11 +1,11 @@
 import {
-  type Dirent,
   existsSync,
   readdirSync,
   readFileSync,
   realpathSync,
   statSync,
 } from "node:fs";
+import type { Dirent } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 
@@ -68,7 +68,7 @@ function skillFileIn(directory: string): string | undefined {
 
 export function directoryEntries(directory: string): Dirent[] {
   return readdirSync(directory, { withFileTypes: true })
-    .sort((left, right) => left.name.localeCompare(right.name))
+    .toSorted((left, right) => left.name.localeCompare(right.name))
     .filter((entry) => !entry.name.startsWith("."));
 }
 
@@ -106,7 +106,7 @@ function loadSkill(
   const path = skillFileIn(directory);
   if (!path) return undefined;
   if (hiddenPaths.has(resolve(path))) return null;
-  const document = parseSkillDocument(readFileSync(path, "utf8"), packageName);
+  const document = parseSkillDocument(readFileSync(path, "utf-8"), packageName);
   const skill = {
     name: document.frontmatter.name || packageName.split("/").at(-1) || "",
     description: document.frontmatter.description ?? "",
@@ -127,7 +127,7 @@ function categoryRank(category: SkillCategory): number {
 }
 
 function sortSkills(skills: CatalogSkill[]): CatalogSkill[] {
-  return skills.sort(
+  return skills.toSorted(
     (left, right) =>
       categoryRank(left.category) - categoryRank(right.category) ||
       (left.category ?? "").localeCompare(right.category ?? "") ||

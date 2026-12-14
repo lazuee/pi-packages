@@ -131,9 +131,7 @@ export function normalizeResponses(
         ? response["selections"]
         : [];
     const selections = rawSelections.filter(
-      (selection): selection is string => {
-        return typeof selection === "string";
-      }
+      (selection): selection is string => typeof selection === "string"
     );
     const comment =
       isRecord(response) && typeof response["comment"] === "string"

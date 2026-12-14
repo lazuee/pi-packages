@@ -8,7 +8,7 @@ const DEVELOPER_MESSAGE_DETAILS =
 export function annotateDeveloperMessage<T extends { details?: unknown }>(
   message: T
 ): T {
-  const details = message.details;
+  const { details } = message;
   if (!details || typeof details !== "object" || Array.isArray(details))
     throw new Error(
       "Context reminder could not be delivered. Reload Pi and try again."

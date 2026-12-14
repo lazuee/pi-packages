@@ -58,7 +58,6 @@ export default async function shepherdrExtension(
     (ctx) => workerRole.isWorker(ctx.sessionManager)
   );
   registerWorkerService(pi, fleet, sharedContext, board, workerRole);
-  let promptMode: { readonly active: boolean } | undefined;
   const tool = createAgentsTool(fleet, sharedContext, board, pi, peerCommands);
 
   registerAgentEventRenderer(pi);

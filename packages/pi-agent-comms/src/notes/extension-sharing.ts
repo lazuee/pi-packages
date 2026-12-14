@@ -11,7 +11,8 @@ import {
   contextAgentNames,
   contextTargetAgent,
 } from "./agent-identity.js";
-import { type NotesOwner, OWNER_CHANNEL, type OwnerRequest } from "./bridge.js";
+import { OWNER_CHANNEL } from "./bridge.js";
+import type { LookupQuery, NotesOwner, OwnerRequest } from "./bridge.js";
 import type { NotesLifecycle } from "./lifecycle.js";
 import { modelIsActive } from "./settings.js";
 import { registerContextSharingService } from "./sharing-service.js";
@@ -40,7 +41,7 @@ export function registerNotesSharing(
     loadSavedSession: route.loadSavedSession,
     agentName: (ctx: ExtensionContext) => contextAgentIdentity(ctx).agentName,
     route: async (
-      query: import("./bridge.js").LookupQuery,
+      query: LookupQuery,
       _callId: string,
       ctx: ExtensionContext,
       signal?: AbortSignal

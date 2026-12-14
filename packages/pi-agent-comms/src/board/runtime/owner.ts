@@ -1,17 +1,9 @@
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 
-import {
-  agentPath,
-  type BoardParams,
-  boardHelp,
-  parseBoardRequest,
-} from "../contract.js";
-import {
-  binding,
-  boardAliases,
-  type BoardBinding,
-  members,
-} from "../identity.js";
+import { agentPath, boardHelp, parseBoardRequest } from "../contract.js";
+import type { BoardParams } from "../contract.js";
+import { binding, boardAliases, members } from "../identity.js";
+import type { BoardBinding } from "../identity.js";
 import type { BoardAdapter } from "../integration.js";
 import type { BoardEnvelope } from "../protocol.js";
 import type { BoardSummarizer } from "../summarizer.js";
@@ -117,7 +109,7 @@ export class BoardOwner {
     if (request.operation === "board-catchup")
       return own.enabled
         ? (
-            await import("@howaboua/agent-comms-core/pi")
+            await import("../../../vendor/comms/core/dist/pi.mjs")
           ).readPiSubscribedUpdates(caller, request.seen, boardAliases(ctx))
         : [];
     if (request.operation !== "board-call")
@@ -135,7 +127,8 @@ export class BoardOwner {
             author: agentPath(params.author, caller.agentName),
           };
     const active = new Map(this.getTurns().active);
-    const { executePiBoard } = await import("@howaboua/agent-comms-core/pi");
+    const { executePiBoard } =
+      await import("../../../vendor/comms/core/dist/pi.mjs");
     const result = await executePiBoard(
       caller,
       directory.map((member) => member.agentName),

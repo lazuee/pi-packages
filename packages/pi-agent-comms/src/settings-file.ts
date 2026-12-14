@@ -37,7 +37,7 @@ export function readSettingsFile(
   path: string
 ): Record<string, unknown> | undefined {
   try {
-    const value: unknown = JSON.parse(readFileSync(path, "utf8"));
+    const value: unknown = JSON.parse(readFileSync(path, "utf-8"));
     if (!isSettingsObject(value))
       throw new Error("configuration must be an object");
     return value;

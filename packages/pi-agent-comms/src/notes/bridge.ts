@@ -6,6 +6,8 @@ import type {
   SessionEntry,
 } from "@earendil-works/pi-coding-agent";
 
+import type { SavedSessionLoader } from "./context-sharing.js";
+
 export const OWNER_CHANNEL = "pi-notes-compaction:owner:v1";
 export const TOOL_NAMES = [
   "notes",
@@ -29,13 +31,13 @@ export interface WindowIdentity {
 export interface NoteSnapshotData {
   protocol: 1;
   timestamp: number;
-  files: Array<{
+  files: {
     path: string;
     text: string;
     createdAt: number;
     updatedAt: number;
     operation: "local_append_overlay" | "local_replacement";
-  }>;
+  }[];
 }
 
 export interface SharedNotesDetails {
@@ -68,7 +70,7 @@ export interface NotesOwner {
 
 export interface NotesBridge {
   protocol: 1;
-  loadSavedSession?: import("./context-sharing.js").SavedSessionLoader;
+  loadSavedSession?: SavedSessionLoader;
   /** Preserve the owner's chronological entry while enabling developer-role delivery. */
   prepareReminder?(entry: CustomMessageEntryDraft): CustomMessageEntryDraft;
   agentName?(ctx: ExtensionContext): string;

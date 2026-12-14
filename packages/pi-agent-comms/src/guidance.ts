@@ -61,7 +61,7 @@ export function registerCommunicationGuidance(
           message.customType !== "codex-context-briefing"
         )
           return [];
-        const details = message.details;
+        const { details } = message;
         return details &&
           typeof details === "object" &&
           "owner" in details &&

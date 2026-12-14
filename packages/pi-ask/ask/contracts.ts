@@ -1,12 +1,5 @@
-import {
-  arr,
-  bool,
-  obj,
-  oneOf,
-  opt,
-  type Static,
-  str,
-} from "@earendil-works/pi-schema";
+import { arr, bool, obj, oneOf, opt, str } from "@earendil-works/pi-schema";
+import type { Static } from "@earendil-works/pi-schema";
 
 const ASK_DELIVERIES = ["wait", "steer"] as const;
 

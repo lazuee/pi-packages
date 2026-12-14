@@ -8,7 +8,7 @@ import { minuteTimestamp } from "../timestamps.js";
 import { isContextAgentName } from "./agent-identity.js";
 import type { NoteSnapshotData } from "./bridge.js";
 import { canonicalPath } from "./note-query.js";
-import { type NoteRevision, NotesStore, type SessionRef } from "./store.js";
+import type { NoteRevision, NotesStore, SessionRef } from "./store.js";
 
 export { normalizeNoteParams, readNotes } from "./note-query.js";
 
@@ -40,7 +40,7 @@ export function noteReceipt(data: unknown): NoteReceipt | undefined {
   )
     return;
   const record = data as Partial<NoteReceipt>;
-  const revision = record.revision;
+  const { revision } = record;
   if (
     typeof record.sessionId !== "string" ||
     typeof record.windowId !== "string" ||
@@ -182,7 +182,7 @@ export function exportNotesSnapshot(
     protocol: 1,
     timestamp: Date.now(),
     files: [...notes.values()]
-      .sort((a, b) => a.path.localeCompare(b.path))
+      .toSorted((a, b) => a.path.localeCompare(b.path))
       .map((note) => ({
         path: `${agentName}/notes/${canonicalPath(note.path, agentName)}`,
         text: note.text,
@@ -206,7 +206,7 @@ export function noteHints(
   const paths = [
     ...collectNotes(store, ctx.sessionManager.getBranch()).values(),
   ]
-    .sort((a, b) => b.updatedAt - a.updatedAt)
+    .toSorted((a, b) => b.updatedAt - a.updatedAt)
     .slice(0, 5)
     .map((note) => `${agent}/notes/${note.path}`);
   return paths.length
@@ -269,18 +269,20 @@ export function planNoteMutation(
 
   const append = action === "append_to_file" || action === "append";
   if (action === "write_file" || action === "write" || append) {
-    const content = params["content"];
+    const { content } = params;
     if (typeof content !== "string")
-      throw new Error(`notes ${append ? "append" : "write"} requires content`);
+      throw new TypeError(
+        `notes ${append ? "append" : "write"} requires content`
+      );
     const updated = append ? appendNoteText(previous?.text, content) : content;
-    const bytes = Buffer.byteLength(updated, "utf8");
+    const bytes = Buffer.byteLength(updated, "utf-8");
     return {
       result: {
         path: canonical,
         agent,
         updated_at: minuteTimestamp(now),
         bytes,
-        ...(!previous ? { created: true } : {}),
+        ...(previous ? {} : { created: true }),
       },
       revision: {
         path,

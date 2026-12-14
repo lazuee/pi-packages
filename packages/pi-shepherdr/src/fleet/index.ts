@@ -245,7 +245,7 @@ export class AgentFleet {
     const runtime = this.runtimes.get(name);
     if (!runtime || runtime.local || runtime.status === "connected")
       return name;
-    const generation = this.generation;
+    const { generation } = this;
     const sessionId = ctx.sessionManager.getSessionId();
     const attempt = this.connectMachine(name, generation, false);
     // Cancelling one caller must not cancel a shared attachment.

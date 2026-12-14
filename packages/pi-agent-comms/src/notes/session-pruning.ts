@@ -6,11 +6,11 @@ import {
   openSync,
   readSync,
   renameSync,
-  type Stats,
   statSync,
   unlinkSync,
   writeFileSync,
 } from "node:fs";
+import type { Stats } from "node:fs";
 import { open } from "node:fs/promises";
 import { dirname } from "node:path";
 
@@ -26,13 +26,14 @@ import {
 } from "./session-pruning-exit.mjs";
 import {
   planSessionPruning,
-  type PruningPlan,
   pruningContext,
   scanSession,
   transformPruningEntry,
 } from "./session-pruning-plan.js";
+import type { PruningPlan } from "./session-pruning-plan.js";
 import { cleanupStatus } from "./session-pruning-state.mjs";
-import { type NotesStore, RESTART_NOTICE } from "./store.js";
+import { RESTART_NOTICE } from "./store.js";
+import type { NotesStore } from "./store.js";
 import { windowDetails } from "./windows.js";
 
 const bytes = (value: number) => `${(value / 1024 / 1024).toFixed(1)} MiB`;
@@ -61,7 +62,9 @@ async function commitSessionPruning(
   pi: Pick<ExtensionAPI, "appendEntry">,
   ctx: Pick<ExtensionContext, "sessionManager">,
   plan: PruningPlan,
-  checkPolicy: () => void = () => {}
+  checkPolicy: () => void = () => {
+    /* empty */
+  }
 ): Promise<{ before: number; after: number }> {
   const valid = () => {
     checkPolicy();
@@ -179,7 +182,7 @@ export class SessionPruning {
   }
 
   private persistedWindow(ctx: ExtensionContext): string | undefined {
-    for (const entry of ctx.sessionManager.getBranch().reverse()) {
+    for (const entry of ctx.sessionManager.getBranch().toReversed()) {
       const details = windowDetails(entry);
       if (details?.kind === "window")
         return `${ctx.sessionManager.getSessionId()}:${details.identity.currentWindowId}`;
@@ -236,7 +239,7 @@ export class SessionPruning {
     // Ordinary turns without a new-window admission do no pruning work.
     this.pi.on("agent_settled", async (_event, ctx) => {
       if (!this.pending) return;
-      const pending = this.pending;
+      const { pending } = this;
       this.pending = undefined;
       if (pending === this.persistedWindow(ctx)) await this.run(ctx, false);
     });
@@ -252,7 +255,7 @@ export class SessionPruning {
       return;
     }
     this.running = true;
-    const epoch = this.epoch;
+    const { epoch } = this;
     let historyPruned = false;
     try {
       const policy = this.store.pruningPolicy(

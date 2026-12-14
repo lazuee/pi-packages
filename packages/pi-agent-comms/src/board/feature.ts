@@ -16,9 +16,8 @@ export async function createBoardFeature(
   openSettings?: OpenSettings
 ): Promise<CommsFeature> {
   const board = await acquireBoard(pi, () => new BoardRuntime(pi));
-  const open = async (ctx: ExtensionContext) => {
-    return openBoardSettings(pi, ctx, board, Boolean(openSettings));
-  };
+  const open = async (ctx: ExtensionContext) =>
+    openBoardSettings(pi, ctx, board, Boolean(openSettings));
   pi.registerCommand("board", {
     description:
       "Board settings, viewer, status, off|on|server [session|folder|global]",

@@ -25,7 +25,10 @@ type Projection = (
   ctx: ExtensionContext
 ) => readonly SessionEntry[];
 type WindowPreparation = (ctx: ExtensionContext) => void | Promise<void>;
-type CallbackRequest<T> = { protocol: 1; add(callback: T): void };
+interface CallbackRequest<T> {
+  protocol: 1;
+  add(callback: T): void;
+}
 
 export function registerNotesCompactionProtocol(
   pi: ExtensionAPI,

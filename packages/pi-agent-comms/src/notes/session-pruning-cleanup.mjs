@@ -178,7 +178,8 @@ function checkHolders(source) {
         continue;
       else if (!vanished(error))
         throw new Error(
-          `Cannot inspect open holders for PID ${pid}: ${String(error)}`
+          `Cannot inspect open holders for PID ${pid}: ${String(error)}`,
+          { cause: error }
         );
     }
   }
@@ -209,7 +210,7 @@ export async function cleanSparseSession(file, sessionId, checkOwners) {
     );
   checkOwners();
   checkHolders(source);
-  const lock = cleanupPaths(path).lock;
+  const { lock } = cleanupPaths(path);
   let releaseLock;
   const temp = `${path}.notes-prune-${randomUUID()}.tmp`;
   /** @type {Awaited<ReturnType<typeof open>>|undefined} */

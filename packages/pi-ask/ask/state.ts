@@ -26,7 +26,7 @@ export function promptStateResponded(
 }
 
 export function promptStatesToResponses(
-  prompts: Array<Pick<AskPrompt, "id">>,
+  prompts: Pick<AskPrompt, "id">[],
   promptStates: PromptState[]
 ): AskResponse[] {
   return promptStates.map((promptState, index) => {
@@ -60,16 +60,14 @@ export function saveCustomSelection(
   promptState.customText = value;
   promptState.customEnabled = true;
 
-  if (prompt?.multiple) {
-    promptState.selections = [
-      ...promptState.selections.filter(
-        (item) => item !== next && item !== previous
-      ),
-      next,
-    ];
-  } else {
-    promptState.selections = [next];
-  }
+  promptState.selections = prompt?.multiple
+    ? [
+        ...promptState.selections.filter(
+          (item) => item !== next && item !== previous
+        ),
+        next,
+      ]
+    : [next];
 }
 
 export function clearCustomSelection(promptState: PromptState): void {

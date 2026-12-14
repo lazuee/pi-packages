@@ -27,8 +27,8 @@ import {
   branchBackwards,
   currentRun,
   findRolloverTail,
-  type RolloverTail,
 } from "./rollover-tail.js";
+import type { RolloverTail } from "./rollover-tail.js";
 import { RolloverRequests } from "./rollover.js";
 import type {
   IdleMinutes,

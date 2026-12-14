@@ -1,14 +1,12 @@
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import { readFile } from "node:fs/promises";
-import {
-  createServer,
-  type IncomingMessage,
-  type ServerResponse,
-} from "node:http";
+import { createServer } from "node:http";
+import type { IncomingMessage, ServerResponse } from "node:http";
 import { pathToFileURL } from "node:url";
 
 import { Archive } from "./archive.ts";
-import { accessKey, loadConfig, type ViewerConfig } from "./config.ts";
+import { accessKey, loadConfig } from "./config.ts";
+import type { ViewerConfig } from "./config.ts";
 import type { ViewSource } from "./contracts.ts";
 import { parseSource } from "./source.ts";
 
@@ -51,7 +49,7 @@ async function body(req: IncomingMessage): Promise<unknown> {
     if (length > 16_384) throw new Error("Viewer request is too large");
     chunks.push(bytes);
   }
-  return JSON.parse(Buffer.concat(chunks).toString("utf8"));
+  return JSON.parse(Buffer.concat(chunks).toString("utf-8"));
 }
 
 function json(res: ServerResponse, status: number, value: unknown): void {
@@ -142,25 +140,30 @@ export async function startServer(config: ViewerConfig, key: string) {
         const board = url.searchParams.get("boardId") ?? source.boardId;
         let result: unknown;
         switch (url.pathname) {
-          case "/api/boards":
+          case "/api/boards": {
             result = archive.index();
             break;
-          case "/api/board":
+          }
+          case "/api/board": {
             result = archive.detail(board);
             break;
-          case "/api/threads":
+          }
+          case "/api/threads": {
             result = archive.threads(board, url.searchParams);
             break;
-          case "/api/thread":
+          }
+          case "/api/thread": {
             result = archive.thread(
               board,
               url.searchParams.get("id") ?? "",
               url.searchParams
             );
             break;
-          default:
+          }
+          default: {
             json(res, 404, { error: "Unknown viewer request" });
             return;
+          }
         }
         json(res, 200, result);
       } finally {

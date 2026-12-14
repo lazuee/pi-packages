@@ -79,5 +79,5 @@ export async function findSavedNotesSessions(threadId, agentDir, signal) {
     if (!(error instanceof Error && "code" in error && error.code === "ENOENT"))
       throw error;
   }
-  return [...paths].sort();
+  return [...paths].toSorted();
 }

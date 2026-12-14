@@ -3,17 +3,14 @@ import type {
   ExtensionContext,
 } from "@earendil-works/pi-coding-agent";
 
-import { type NotesBridge, TOOL_NAMES } from "./bridge.js";
+import { TOOL_NAMES } from "./bridge.js";
+import type { NotesBridge } from "./bridge.js";
 import type { HistorySearch } from "./history-search.js";
 import { indexHistory } from "./history.js";
 import type { NotesLifecycle } from "./lifecycle.js";
 import { sessionRef } from "./notes.js";
-import {
-  loadNotesSettings,
-  modelIsActive,
-  type NotesSettings,
-  writeSettings,
-} from "./settings.js";
+import { loadNotesSettings, modelIsActive, writeSettings } from "./settings.js";
+import type { NotesSettings } from "./settings.js";
 import type { NotesStore } from "./store.js";
 
 export function createNotesActivation(

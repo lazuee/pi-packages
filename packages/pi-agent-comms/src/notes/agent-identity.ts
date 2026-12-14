@@ -151,7 +151,7 @@ export function contextTargetAgent(
     const value = params["path"] ?? params["prefix"] ?? params["path_prefix"];
     if (value === undefined || value === null || value === "") return agentName;
     if (typeof value !== "string")
-      throw new Error("Context path must be a string");
+      throw new TypeError("Context path must be a string");
     if (!value.startsWith("/")) return agentName;
     const boundary = /\/notes(?:\/|$)/.exec(value)?.index ?? -1;
     const target = boundary < 0 ? "" : value.slice(0, boundary);
@@ -165,7 +165,7 @@ export function contextTargetAgent(
   const value = params["agent"] ?? params["agent_name"];
   if (value === undefined || value === null || value === "") return agentName;
   if (typeof value !== "string")
-    throw new Error("Context path must be a string");
+    throw new TypeError("Context path must be a string");
   const target = value.startsWith("/") ? value : `${agentName}/${value}`;
   if (!isContextAgentName(target))
     throw new Error("Invalid history agent name");

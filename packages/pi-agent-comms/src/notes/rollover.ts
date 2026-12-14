@@ -93,7 +93,7 @@ export class RolloverRequests {
       this.clear();
   }
   settled(ctx: ExtensionContext, aborted = false): Promise<void> | undefined {
-    const rollover = this.rollover;
+    const { rollover } = this;
     if (rollover?.phase === "scheduled" && !rollover.triggerTurn && aborted) {
       this.clear();
       return;

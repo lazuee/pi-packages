@@ -2,7 +2,8 @@ import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, statSync } from "node:fs";
 import { dirname } from "node:path";
 
-import { type Database, openDatabase } from "./sqlite.mjs";
+import { openDatabase } from "./sqlite.mjs";
+import type { Database } from "./sqlite.mjs";
 
 export const HISTORY_WINDOWS = [0, 5, 10, 25] as const;
 export const CONVERSATION_DAYS = [0, 7, 30] as const;

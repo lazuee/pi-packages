@@ -6,7 +6,8 @@ import type {
 import { MUTATIONS, parseBoardRequest } from "../contract.js";
 import { binding, parseBinding, saveBinding } from "../identity.js";
 import type { BoardAdapter } from "../integration.js";
-import { type BoardEnvelope, parseEnvelope } from "../protocol.js";
+import { parseEnvelope } from "../protocol.js";
+import type { BoardEnvelope } from "../protocol.js";
 import type { BoardOwner } from "./owner.js";
 import type { BoardTurns } from "./turns.js";
 

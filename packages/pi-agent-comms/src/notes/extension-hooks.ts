@@ -2,7 +2,8 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
 import type { NotesActivation } from "./activation.js";
 import type { NotesOwner } from "./bridge.js";
-import { NESTED_NOTE_OUTCOME, type NestedNoteOutcome } from "./fresh-notes.js";
+import { NESTED_NOTE_OUTCOME } from "./fresh-notes.js";
+import type { NestedNoteOutcome } from "./fresh-notes.js";
 import { registerNotesCompactionIntegration } from "./integrations.js";
 import type { NotesLifecycle } from "./lifecycle.js";
 import type { registerNoteSaveMarkers } from "./note-save-marker.js";
