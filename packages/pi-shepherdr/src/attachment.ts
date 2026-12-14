@@ -7,8 +7,6 @@ import type {
 import type { Static } from "@earendil-works/pi-schema";
 import type { ContextSharingService } from "@lazuee/pi-agent-comms/context-sharing";
 
-import type { AgentsParams } from "./agents-contract.js";
-import { AttachmentNotes } from "./attachment-notes.js";
 import {
   attachmentOwner,
   attachmentRoutes,
@@ -17,13 +15,18 @@ import {
   ROUTE,
 } from "./attachment-protocol.js";
 import type { Snapshot, AttachmentPlan } from "./attachment-protocol.js";
-import { AttachmentRouting } from "./attachment-routing.js";
+import { AttachmentNotes, AttachmentRouting } from "./attachment-routing.js";
 import { AttachmentTarget } from "./attachment-target.js";
 import type { AgentBoard } from "./board/host.js";
 import { sessionPath } from "./core/agents.js";
 import type { ConnectedMachine } from "./fleet/index.js";
 import { sessionContextPath } from "./remote/shepherdr-context.mjs";
 import type { PaneInfo } from "./types.js";
+
+interface SharingSelection {
+  context: boolean;
+  board: boolean;
+}
 
 /** Coordinates retry-safe attach/detach from the controlling session. */
 export class AgentAttachment {
@@ -50,7 +53,7 @@ export class AgentAttachment {
     ctx: ExtensionContext,
     runtime: ConnectedMachine,
     panel: PaneInfo,
-    params: AgentsParams,
+    params: SharingSelection,
     signal: AbortSignal
   ) {
     const sessionFile = sessionPath(panel);
@@ -85,7 +88,7 @@ export class AgentAttachment {
           !isDeepStrictEqual(this.board.binding(ctx), controllerBoard))
       )
         throw new Error(
-          "Controller changed during attachment; resume the original session and retry"
+          "Controller changed. Resume the original session and retry attach"
         );
     };
     const prior = attachmentRoutes(ctx).find(
@@ -98,9 +101,7 @@ export class AgentAttachment {
       prior &&
       (!!prior.plan.context !== context || !!prior.plan.board !== useBoard)
     )
-      throw new Error(
-        "Target has different attachment choices; changing an attachment is unsupported"
-      );
+      throw new Error("Cannot change the target's attachment choices");
     let route = prior;
     await runtime.prepareSharing();
     await check();
@@ -113,7 +114,7 @@ export class AgentAttachment {
       await check();
       if (!checkSnapshot(snapshot))
         throw new Error(
-          "Target does not support attachment; update and reload Shepherdr"
+          "Attachment unsupported on target. Update and reload Shepherdr"
         );
       const current = snapshot as Static<typeof Snapshot>;
       if (context && !current.context)
@@ -192,7 +193,7 @@ export class AgentAttachment {
         this.pi.appendEntry(ROUTE, { ...route, phase: "ready" });
     } catch (error) {
       throw new Error(
-        `Attachment incomplete; the target may already be attached. Retry attach with the same controller, target and choices after both sessions settle. ${String(error)}`,
+        `Attach incomplete; target may already be attached. Once both sessions settle, retry with the same controller, target and choices. ${String(error)}`,
         { cause: error }
       );
     }
@@ -209,7 +210,7 @@ export class AgentAttachment {
     ctx: ExtensionContext,
     runtime: ConnectedMachine,
     panel: PaneInfo,
-    params: AgentsParams,
+    params: SharingSelection,
     signal: AbortSignal
   ) {
     const route = attachmentRoutes(ctx).find(
@@ -219,7 +220,7 @@ export class AgentAttachment {
     );
     if (!route || route.phase !== "ready")
       throw new Error(
-        "No completed attachment for this target in this controller session"
+        "This controller has no completed attachment for the target"
       );
     if (params.board) this.board.requireAvailable();
     const { plan } = route;
@@ -317,7 +318,7 @@ export class AgentAttachment {
       await check(false);
     } catch (error) {
       throw new Error(
-        `Detach incomplete; retry from the same controller and target with the same choices. ${String(error)}`,
+        `Detach incomplete. Retry with the same controller, target and choices. ${String(error)}`,
         { cause: error }
       );
     }

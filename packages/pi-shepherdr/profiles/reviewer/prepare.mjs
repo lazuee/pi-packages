@@ -83,20 +83,31 @@ function resolveBaseRef(cwd, branch) {
   throw new Error(`base branch does not exist locally: ${branch}`);
 }
 
-function collectReviewContext(cwd, requestedBase) {
-  const root = gitString(cwd, ["rev-parse", "--show-toplevel"]);
-  const current = gitString(root, ["branch", "--show-current"]);
-  const branches = {
+function automaticBaseRef(root, current) {
+  const branch = selectBaseBranch(current, {
     dev: hasLocalBranch(root, "dev"),
     main: hasLocalBranch(root, "main"),
     master: hasLocalBranch(root, "master"),
-  };
-  const base = requestedBase ?? selectBaseBranch(current, branches);
+  });
+  if (!branch) return undefined;
+  const local = `refs/heads/${branch}`;
+  const [tracking, upstream] = gitString(root, [
+    "for-each-ref",
+    "--format=%(upstream:trackshort) %(upstream)",
+    local,
+  ]).split(" ");
+  // Only "<" (strictly behind) allows a fast-forward without losing local work.
+  return tracking === "<" ? upstream : local;
+}
+
+function collectReviewContext(cwd, requestedBase) {
+  const root = gitString(cwd, ["rev-parse", "--show-toplevel"]);
+  const current = gitString(root, ["branch", "--show-current"]);
   const baseRef = requestedBase
     ? resolveBaseRef(root, requestedBase)
-    : base
-      ? `refs/heads/${base}`
-      : undefined;
+    : automaticBaseRef(root, current);
+  const base =
+    requestedBase ?? baseRef?.replace(/^refs\/(heads|remotes)\//, "");
   const status = gitString(root, [
     "status",
     "--short",

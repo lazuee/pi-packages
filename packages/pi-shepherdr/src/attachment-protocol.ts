@@ -28,16 +28,10 @@ export const Identity = obj(
     threadId: str({ minLength: 1 }),
     agentName: AgentPath,
     storageAgentName: opt(AgentPath),
-    storage: union([
-      {
-        ...lit("session"),
-        type: "string",
-      },
-      {
-        ...lit("remote"),
-        type: "string",
-      },
-    ]),
+    storage: {
+      ...lit("session"),
+      type: "string",
+    },
     accountScope: opt(str({ pattern: "^[a-f0-9]{64}$" })),
     backendUrl: opt(str({ minLength: 1 })),
     routing: opt(unknown()),
@@ -133,6 +127,8 @@ export const Snapshot = obj(
 export const checkSnapshot = compile(Snapshot).check;
 export type AttachmentPlan = Static<typeof Plan>;
 export type AttachmentRoute = Static<typeof Route>;
+export const ATTACHMENT_CONTEXT_CHANGED =
+  "Attachment identity changed. Request a handoff from the owner.";
 export const OWNER = "shepherdr-attachment-owner";
 export const ROUTE = "shepherdr-attachment-route";
 export const DETACHED = "shepherdr-attachment-detached";
@@ -173,7 +169,7 @@ export function remapParams(
   return Object.fromEntries(
     Object.entries(params).map(([key, value]) => [
       key,
-      ["agent_name", "path", "prefix", "path_prefix"].includes(key) &&
+      ["agent", "agent_name", "path", "prefix", "path_prefix"].includes(key) &&
       typeof value === "string"
         ? remap(value, from, to)
         : value,
@@ -186,7 +182,8 @@ export function remapResult(
   to: string
 ): SharedContextResult {
   const remapField = (key: string, value: unknown) =>
-    (key === "path" || key === "agent_name") && typeof value === "string"
+    (key === "path" || key === "agent" || key === "agent_name") &&
+    typeof value === "string"
       ? remap(value, from, to)
       : value;
   const structured =
@@ -199,12 +196,9 @@ export function remapResult(
           ),
         };
   if (
-    typeof result.details.codexHistoryNotes["encrypted_output"] === "string" ||
-    ("externalNotesResponses" in result.details &&
-      Array.isArray(result.details.externalNotesResponses) &&
-      result.details.externalNotesResponses.length > 0)
+    typeof result.details.codexHistoryNotes["encrypted_output"] === "string"
   ) {
-    const hint = `Source ${from}, access through ${to}. Use ${to}/notes for note paths and ${to} for history agent_name`;
+    const hint = `Source ${from}: notes at ${to}/notes, history agent_name=${to}`;
     // Ciphertext paths cannot be remapped. Preserve host-only provenance on the original details.
     result.details.codexHistoryNotes["attachment_hint"] = hint;
     return {

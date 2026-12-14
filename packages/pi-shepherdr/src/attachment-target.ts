@@ -7,7 +7,6 @@ import type {
 import type { Static } from "@earendil-works/pi-schema";
 import type { ContextSharingService } from "@lazuee/pi-agent-comms/context-sharing";
 
-import type { AttachmentNotes } from "./attachment-notes.js";
 import {
   attachmentOwner,
   attachmentRoutes,
@@ -24,20 +23,56 @@ import type {
   Identity,
   AttachmentPlan,
 } from "./attachment-protocol.js";
+import type { AttachmentNotes } from "./attachment-routing.js";
 import type { AgentBoard } from "./board/host.js";
 import { canonicalBoardBinding } from "./board/records.js";
 import type { BoardBinding } from "./board/records.js";
 import { sendPolicyMessage } from "./delivery.js";
-import {
-  attachmentMessage,
-  detachmentMessage,
-} from "./messages/attachments.js";
 import { NOTES_UNAVAILABLE } from "./notes-discovery.js";
 
+function attachmentMessage(
+  controllerContextAgent?: string,
+  boardAgent?: string
+) {
+  return {
+    customType: "herdr-agent-attachment",
+    content: [
+      ...(controllerContextAgent
+        ? [
+            `Controller notes/history: ${controllerContextAgent}; own context unchanged`,
+          ]
+        : []),
+      ...(boardAgent ? [`Shared board: ${boardAgent}`] : []),
+    ].join("\n"),
+    display: true,
+  };
+}
+
+function detachmentMessage(
+  controllerContextAgent?: string,
+  board?: BoardBinding
+) {
+  return {
+    customType: "herdr-agent-detachment",
+    content: [
+      ...(controllerContextAgent
+        ? [
+            `Detached controller: ${controllerContextAgent}; checkpoints read-only, history unavailable; own context unchanged`,
+          ]
+        : []),
+      ...(board
+        ? [`Board restored: ${board.boardId} as ${board.agentName}`]
+        : []),
+    ].join("\n"),
+    display: true,
+  };
+}
+
 function sameBoard(left: BoardBinding, right: BoardBinding) {
-  const { legacyAgentName: _left, ...a } = canonicalBoardBinding(left);
-  const { legacyAgentName: _right, ...b } = canonicalBoardBinding(right);
-  return isDeepStrictEqual(a, b);
+  return isDeepStrictEqual(
+    canonicalBoardBinding(left),
+    canonicalBoardBinding(right)
+  );
 }
 
 /** Validates and commits attachment membership in the settled target session. */
@@ -64,7 +99,7 @@ export class AttachmentTarget {
     const identity = await service.inspectAttachment(ctx, target);
     if (!identity || !checkIdentity(identity))
       throw new Error(
-        "Context attachment requires notes-based continuity on both agents"
+        "Context attachment needs Notes continuity in both sessions"
       );
     return identity as Static<typeof Identity>;
   }
@@ -184,15 +219,13 @@ export class AttachmentTarget {
       !ctx.isIdle() ||
       ctx.sessionManager.getSessionId() !== plan.targetSessionId
     )
-      throw new Error(
-        "Target changed or started work during attachment; retry after it settles"
-      );
+      throw new Error("Target changed or started work. Retry attach once idle");
     const owner = attachmentOwner(ctx);
     if (owner && detachment(ctx, owner))
       throw new Error("Attachment was detached; reattachment is unsupported");
     if (owner && !isDeepStrictEqual(owner, plan))
       throw new Error(
-        "Target is already attached; another controller or different attachment choices are unsupported"
+        "Target already attached. Cannot change controller or attachment choices"
       );
     if (owner) {
       if (
@@ -250,9 +283,7 @@ export class AttachmentTarget {
           (plan.board &&
             !sameBoard(this.board.binding(ctx), plan.board.previous))
         )
-          throw new Error(
-            "Target changed during attachment authentication; retry after it settles"
-          );
+          throw new Error("Target changed. Retry attach once idle");
         this.retainIdentity(ctx);
       }
       signal?.throwIfAborted();
@@ -260,9 +291,7 @@ export class AttachmentTarget {
         !ctx.isIdle() ||
         ctx.sessionManager.getSessionId() !== plan.targetSessionId
       )
-        throw new Error(
-          "Target changed during attachment; retry after it settles"
-        );
+        throw new Error("Target changed. Retry attach once idle");
       if (plan.board)
         this.board.membership.commitAttachment(
           ctx,
@@ -282,7 +311,7 @@ export class AttachmentTarget {
     if (plan.board) await this.board.refresh(ctx);
     if (ctx.sessionManager.getSessionId() !== plan.targetSessionId)
       throw new Error(
-        "Target session changed after attachment; resume it and retry"
+        "Target switched sessions after attach. Resume the original target and retry"
       );
     return plan;
   }
@@ -333,9 +362,7 @@ export class AttachmentTarget {
       ctx.sessionManager.getSessionId() !== plan.targetSessionId ||
       !isDeepStrictEqual(attachmentOwner(ctx), plan)
     )
-      throw new Error(
-        "Target changed during detach authentication; retry after it settles"
-      );
+      throw new Error("Target changed. Retry detach once idle");
     if (requested.board && plan.board && !previous?.board)
       this.board.membership.detachTarget(
         ctx,

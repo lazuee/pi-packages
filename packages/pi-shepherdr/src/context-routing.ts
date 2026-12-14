@@ -4,6 +4,7 @@ import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import type { ContextAgentIdentity } from "@lazuee/pi-agent-comms/context-sharing";
 
 import {
+  ATTACHMENT_CONTEXT_CHANGED,
   attachmentOwner,
   attachmentRoutes,
   canonicalContextIdentity,
@@ -75,6 +76,7 @@ function contextChildren(
 function contextRoutes(
   ctx: ExtensionContext,
   identity: ContextAgentIdentity,
+  agentName: string,
   visited: string[]
 ): ContextRoute[] {
   const routes: ContextRoute[] = contextChildren(ctx, identity).map(
@@ -91,14 +93,19 @@ function contextRoutes(
       visited.includes(link.target.threadId)
     )
       continue;
-    if (!isDeepStrictEqual(identity, canonicalContextIdentity(link.controller)))
-      throw new Error(
-        "Shared notes are unavailable. Use messages to exchange the context you need."
-      );
+    const counterpart = `/${link.target.threadId}`;
+    // An invalid edge cannot be explored, but must still reject a direct request.
+    if (
+      !isDeepStrictEqual(identity, canonicalContextIdentity(link.controller))
+    ) {
+      if (agentName === counterpart)
+        throw new Error(ATTACHMENT_CONTEXT_CHANGED);
+      continue;
+    }
     routes.push({
       sessionId: link.target.sessionId,
       counterpart: {
-        agentName: `/${link.target.threadId}`,
+        agentName: counterpart,
         descendants:
           link.target.storage === "session" && !route.detached?.context,
       },
@@ -108,14 +115,16 @@ function contextRoutes(
   const owner = attachmentOwner(ctx);
   const link = owner?.context;
   if (owner && link && !visited.includes(link.controller.threadId)) {
-    if (!isDeepStrictEqual(identity, canonicalContextIdentity(link.target)))
-      throw new Error(
-        "Shared notes are unavailable. Use messages to exchange the context you need."
-      );
+    const counterpart = `/${link.controller.threadId}`;
+    if (!isDeepStrictEqual(identity, canonicalContextIdentity(link.target))) {
+      if (agentName === counterpart)
+        throw new Error(ATTACHMENT_CONTEXT_CHANGED);
+      return routes;
+    }
     routes.push({
       sessionId: link.controller.sessionId,
       counterpart: {
-        agentName: `/${link.controller.threadId}`,
+        agentName: counterpart,
         descendants:
           link.controller.storage === "session" &&
           !detachment(ctx, owner)?.context,
@@ -136,7 +145,7 @@ export async function contextRouteMatches(
   signal?: AbortSignal
 ): Promise<{ route: ContextRoute; count: number }[]> {
   return Promise.all(
-    contextRoutes(ctx, identity, visited).map(async (route) => {
+    contextRoutes(ctx, identity, agentName, visited).map(async (route) => {
       if (route.counterpart?.agentName === agentName)
         return { route, count: 1 };
       if (route.counterpart && !route.counterpart.descendants)

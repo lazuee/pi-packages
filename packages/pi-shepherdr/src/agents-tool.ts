@@ -5,21 +5,22 @@ import { Container, Markdown, Spacer, Text } from "@earendil-works/pi-tui";
 import { resolveNativeAgent } from "./agent-identity.js";
 import {
   AgentsParameters,
+  type AgentsToolRequest,
   parseAgentsRequest,
   requiredAgentField as required,
 } from "./agents-contract.js";
 import type { AgentsParams, AgentsToolParams } from "./agents-contract.js";
 import {
-  agentsHelp,
+  describeAgentsActions,
   findFleetAgents,
   listFleetAgents,
   readAgentTerminal,
 } from "./agents-discovery.js";
 import { focusAgent } from "./agents-focus.js";
-import { replyAgent } from "./agents-reply.js";
 import { spawnAgent } from "./agents-spawn.js";
 import {
   dispatchAgentWork,
+  replyAgent,
   settlementResult,
   toolResult,
 } from "./agents-work.js";
@@ -60,44 +61,49 @@ export function createAgentsTool(
   sharedContext: SharedAgentContext,
   board: AgentBoard,
   pi: ExtensionAPI,
-  commands: ReturnType<typeof createPeerCommands>,
-  gpt: () => boolean = () => false
+  commands: ReturnType<typeof createPeerCommands>
 ) {
   const resumer = new WorkerResumer(pi, fleet);
   return defineTool({
     name: "agents",
     label: "Shepherdr",
-    description:
-      "Delegate to persistent agents; {} lists additional action fields",
+    description: "Delegate to persistent agents; {} lists action fields",
     promptGuidelines: [
-      "agents: Read help alone first",
-      "agents: MUST use for supported agent operations, local or remote; never bypass with hc or shell commands, even after failure. Report blockers. hc remains available for non-agent processes",
-      "agents: Choose agent_type by what the task must produce: a commit → committer, a judgement on existing work → reviewer, facts about existing code → explorer, changed files → general. Skip the hop when one agent already holds the context or the user named one",
-      "agents: Finish a worker with kill once its work is used; do not leave idle workers behind or clean up with hc",
+      "agents: MUST use for supported local and remote agent operations. Report blockers instead of bypassing via hc or shell",
+      ...(process.env["HC_TERMINAL_ID"] && process.env["HC_TERMINAL_SOCKET"]
+        ? [
+            "agents: Herdr active. Non-agent terminals and remote machine tools → hc --skill. Window layout → herdr-app --skill",
+          ]
+        : []),
     ],
     parameters: AgentsParameters,
+    prepareArguments: parseAgentsRequest,
     executionMode: "parallel",
     async execute(_toolCallId, input: AgentsToolParams, signal, onUpdate, ctx) {
       const params = parseAgentsRequest(input);
       const executionSignal = signal ?? new AbortController().signal;
-      const update =
-        onUpdate ??
-        (() => {
-          /* empty */
-        });
-      if (params.action === "help" && !params.commands) {
-        return toolResult(await agentsHelp(board.enabled(ctx), gpt()));
+      const update = onUpdate ?? (() => undefined);
+      if (params.action === undefined && !params.commands) {
+        return toolResult(await describeAgentsActions(board.enabled(ctx)));
       }
       if (params.commands && params.target === undefined)
         return toolResult({ commands: commands.available() });
-      if (params.action === "list") {
-        return toolResult(await listFleetAgents(fleet, params));
-      }
-      if (params.action === "find") {
-        return toolResult(await findFleetAgents(fleet, params));
+      const machine = await fleet.prepareSelectedMachine(
+        params.machine,
+        executionSignal
+      );
+      if (params.action === "list" || params.action === "find") {
+        const discover =
+          params.action === "list" ? listFleetAgents : findFleetAgents;
+        return toolResult(
+          await discover(
+            fleet,
+            machine === undefined ? params : { ...params, machine }
+          )
+        );
       }
 
-      let runtime = fleet.connected(params.machine);
+      let runtime = fleet.connected(machine);
       if (params.action === "spawn") {
         return spawnAgent(
           pi,
@@ -113,17 +119,25 @@ export function createAgentsTool(
       }
 
       let target = required(params.target, "target");
-      if (params.action === "send" || params.action === "assign")
-        required(params.message, "message");
+      const outgoing =
+        params.action === "send"
+          ? {
+              text: required(
+                params.task ?? params.message,
+                params.task === undefined ? "message" : "task"
+              ),
+              delegate: params.task !== undefined,
+              wait: params.wait === true,
+            }
+          : undefined;
       const owned =
-        (params.action === "send" || params.action === "assign") &&
-        target !== "/root"
+        outgoing && target !== "/root"
           ? await resumer.resolve(
               ctx,
               target,
-              params.machine,
+              machine,
               executionSignal,
-              !/^\/quit(?:\s|$)/.test(params.message?.trim() ?? "")
+              !/^\/quit(?:\s|$)/.test(outgoing.text)
             )
           : undefined;
       if (owned) {
@@ -133,7 +147,7 @@ export function createAgentsTool(
       if (target === "/root") {
         const root = await sharedContext.resolveRoot(
           ctx,
-          params.machine,
+          machine,
           executionSignal
         );
         ({ runtime } = root);
@@ -142,7 +156,7 @@ export function createAgentsTool(
         const native = await resolveNativeAgent(
           fleet,
           target,
-          params.machine,
+          machine,
           executionSignal
         );
         ({ runtime } = native);
@@ -162,13 +176,13 @@ export function createAgentsTool(
           )
         );
       }
-      if (params.action === "unwatch") {
+      if (params.action === "watch" && !params.enabled) {
         const record = runtime.monitor
           .list()
           .find((agent) => agent.paneId === target || agent.name === target);
         if (!record) {
           return toolResult({
-            unwatched: false,
+            watched: false,
             machine: runtime.machine,
             target,
           });
@@ -182,7 +196,7 @@ export function createAgentsTool(
           false
         );
         return toolResult({
-          unwatched: true,
+          watched: false,
           machine: runtime.machine,
           target: record.paneId,
         });
@@ -239,13 +253,16 @@ export function createAgentsTool(
           killedResult(outcome, runtime.machine, panel, notice)
         );
       }
-      if (params.action === "attach" || params.action === "detach") {
+      if (params.action === "sharing") {
         return toolResult(
-          await sharedContext.attachment[params.action](
+          await sharedContext.attachment[params.operation](
             ctx,
             runtime,
             panel,
-            params,
+            {
+              context: params.scope !== "board",
+              board: params.scope !== "context",
+            },
             executionSignal
           )
         );
@@ -263,7 +280,7 @@ export function createAgentsTool(
           watched: true,
           machine: runtime.machine,
           target: panel.pane_id,
-          next: "Do other work or end this turn; completion/blockage arrives automatically. Do not poll or await timers/extra Promises for reports",
+          next: "Completion and blockers reported automatically. Do not poll",
         });
       }
       if (params.action === "read") {
@@ -286,13 +303,13 @@ export function createAgentsTool(
             : {}),
         });
       }
-      if (params.action === "send" || params.action === "assign") {
-        const message = required(params.message, "message");
+      if (outgoing) {
+        const { text: message, delegate, wait } = outgoing;
         const attributedMessage = await attributeAgentPrompt(
           fleet.connected().client,
           ctx.sessionManager.getSessionId(),
           message,
-          params.action === "send" ? "message" : "task"
+          delegate ? "task" : "message"
         );
         attributedMessage.context = [
           attributedMessage.context,
@@ -305,7 +322,7 @@ export function createAgentsTool(
         ]
           .filter(Boolean)
           .join("\n");
-        if (params.action === "send" && !owned?.restoreSupervision) {
+        if (!delegate && !owned?.restoreSupervision) {
           executionSignal.throwIfAborted();
           const receipt = await runtime.client.sendMessage(
             panel,
@@ -325,7 +342,7 @@ export function createAgentsTool(
           runtime,
           panel,
           message,
-          params.action === "assign" && params.blocking === true,
+          wait,
           executionSignal,
           update,
           () => runtime.client.sendMessage(panel, attributedMessage),
@@ -365,15 +382,15 @@ export function createAgentsTool(
                 }
               : dispatch.settlement
                 ? {
-                    assigned: true,
+                    delegated: true,
                     ...settlementResult(runtime.machine, dispatch.settlement),
                   }
                 : {
-                    assigned: true,
+                    delegated: true,
                     machine: runtime.machine,
                     target: panel.pane_id,
                     status: "working",
-                    next: "Do other work or end this turn; completion/blockage arrives automatically. Do not poll or await timers/extra Promises for reports",
+                    next: "Completion and blockers reported automatically. Do not poll",
                   }),
           },
           dispatch.warning
@@ -385,29 +402,34 @@ export function createAgentsTool(
       throw new Error(`unsupported action ${params.action}`);
     },
     renderCall(args, theme, context) {
-      let params: AgentsParams | undefined;
+      let params: AgentsToolRequest | undefined;
       try {
         params = parseAgentsRequest(args);
       } catch {
         params = undefined;
       }
+      const actionRequest = params?.action === undefined ? undefined : params;
       const identity =
         params?.target ??
-        params?.label ??
-        params?.name ??
-        params?.agent_type ??
+        actionRequest?.label ??
+        actionRequest?.name ??
+        actionRequest?.agent_type ??
         "";
+      const label =
+        params?.action ??
+        (params?.commands ? "commands" : params ? "actions" : "request");
       const title = new Text(
         theme.fg(
           context && "isBlocked" in context && context.isBlocked === true
             ? "warning"
             : "toolTitle",
-          theme.bold(`agents ${params?.action ?? "request"}`)
+          theme.bold(`agents ${label}`)
         ) + (identity ? theme.fg("muted", ` · ${identity}`) : ""),
         0,
         0
       );
-      const message = params?.message ?? params?.handoff;
+      const message =
+        actionRequest?.task ?? actionRequest?.message ?? actionRequest?.handoff;
       if (!context?.expanded || !message) return title;
       const container = new Container();
       container.addChild(title);
@@ -415,7 +437,18 @@ export function createAgentsTool(
       container.addChild(new Text(message, 0, 0));
       return container;
     },
-    renderResult(toolResult, options, theme) {
+    renderResult(toolResult, options, theme, context) {
+      if (context.isError) {
+        const error = toolResult.content
+          .filter((item) => item.type === "text")
+          .map((item) => item.text)
+          .join("\n");
+        return new Text(
+          theme.fg("error", error || "Agent request failed"),
+          0,
+          0
+        );
+      }
       const details =
         typeof toolResult.details === "object" && toolResult.details !== null
           ? (toolResult.details as Record<string, unknown>)

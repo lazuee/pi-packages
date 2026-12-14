@@ -7,13 +7,16 @@ import {
 } from "../src/agents-contract.js";
 
 describe("request parsing", () => {
-  test("an absent request is help", () => {
-    expect(parseAgentsRequest(undefined)).toEqual({ action: "help" });
+  test("an absent request or an empty object is discovery", () => {
+    expect(parseAgentsRequest(undefined)).toEqual({});
+    expect(parseAgentsRequest({})).toEqual({});
   });
 
-  test("an empty object and a bare help string are help", () => {
-    expect(parseAgentsRequest({})).toEqual({ action: "help" });
-    expect(parseAgentsRequest("  help ")).toEqual({ action: "help" });
+  test("a bare help string is refused; help is no longer an action", () => {
+    expect(() => parseAgentsRequest("  help ")).toThrow("valid JSON");
+    expect(() => parseAgentsRequest({ action: "help" })).toThrow(
+      "Unknown agents action"
+    );
   });
 
   test("a JSON object string parses", () => {
@@ -33,28 +36,19 @@ describe("request parsing", () => {
       expect(() => parseAgentsRequest(value)).toThrow();
   });
 
-  test("commands alone implies help", () => {
-    expect(parseAgentsRequest({ commands: true })).toEqual({
-      action: "help",
-      commands: true,
-    });
+  test("commands alone is command discovery", () => {
+    expect(parseAgentsRequest({ commands: true })).toEqual({ commands: true });
   });
 
-  test("commands outside help, and help with a bare target, are refused", () => {
+  test("commands outside an action-less request are refused", () => {
     expect(() =>
       parseAgentsRequest({ action: "list", commands: true })
-    ).toThrow("requires action=help");
-    expect(() => parseAgentsRequest({ action: "help", target: "p" })).toThrow(
-      "commands:true"
-    );
-    expect(() => parseAgentsRequest({ action: "help", machine: "m" })).toThrow(
-      "target and machine require commands:true"
-    );
+    ).toThrow("Unknown list args: commands");
   });
 });
 
 describe("action fields", () => {
-  test("send rejects blocking", () => {
+  test("send refuses blocking; wait is the send control", () => {
     expect(() =>
       parseAgentsRequest({
         action: "send",
@@ -62,25 +56,41 @@ describe("action fields", () => {
         message: "m",
         blocking: true,
       })
-    ).toThrow("message-only");
+    ).toThrow("Unknown send args: blocking");
   });
 
   test("an unknown field is named", () => {
     expect(() =>
       parseAgentsRequest({ action: "find", query: "x", lines: 2 })
-    ).toThrow("unknown find field(s): lines");
+    ).toThrow("Unknown find args: lines");
   });
 
-  test("attach and detach need at least one choice and default both", () => {
-    expect(() => parseAgentsRequest({ action: "attach", target: "p" })).toThrow(
-      "context:true or board:true"
-    );
-    expect(
-      parseAgentsRequest({ action: "detach", target: "p", board: true })
-    ).toEqual({ action: "detach", target: "p", board: true, context: false });
+  test("sharing needs an operation and a scope", () => {
     expect(() =>
-      parseAgentsRequest({ action: "detach", target: "p", context: "yes" })
-    ).toThrow("context must be a boolean");
+      parseAgentsRequest({
+        action: "sharing",
+        target: "p",
+        operation: "attach",
+      })
+    ).toThrow("sharing requires operation");
+    expect(
+      parseAgentsRequest({
+        action: "sharing",
+        target: "p",
+        operation: "detach",
+        scope: "context",
+      })
+    ).toMatchObject({
+      action: "sharing",
+      operation: "detach",
+      scope: "context",
+    });
+  });
+
+  test("watch requires enabled", () => {
+    expect(() => parseAgentsRequest({ action: "watch", target: "p" })).toThrow(
+      "watch requires enabled"
+    );
   });
 
   test("reply needs extension, id and a message", () => {
@@ -109,38 +119,23 @@ describe("action fields", () => {
     ).toThrow("read source must be one of");
   });
 
-  test("spawn reports every missing launch field, not the first", () => {
+  test("spawn reports the missing launch field", () => {
     expect(() => parseAgentsRequest({ action: "spawn" })).toThrow(
       "agent_type is required for spawn"
     );
   });
-
-  test("a blank board thread id is refused before launch", () => {
-    expect(() =>
-      parseAgentsRequest({
-        action: "spawn",
-        agent_type: "a",
-        label: "l",
-        message: "m",
-        board_thread_id: " ",
-      })
-    ).toThrow("non-empty");
-  });
 });
 
 describe("blocking classification", () => {
-  test("only a blocking assign waits", () => {
+  test("only a send with wait waits", () => {
     expect(
       isBlockingAgentsCall({
-        action: "assign",
+        action: "send",
         target: "p",
-        message: "m",
-        blocking: true,
+        task: "t",
+        wait: true,
       })
     ).toBe(true);
-    expect(
-      isBlockingAgentsCall({ action: "assign", target: "p", message: "m" })
-    ).toBe(false);
     expect(
       isBlockingAgentsCall({ action: "send", target: "p", message: "m" })
     ).toBe(false);

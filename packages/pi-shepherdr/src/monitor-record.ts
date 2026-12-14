@@ -1,4 +1,4 @@
-import { isAgentStatus, sameAgentActivity } from "./activity.js";
+import { activityTask, isAgentStatus, sameAgentActivity } from "./activity.js";
 import type {
   AgentActivity,
   MonitoredAgent,
@@ -130,10 +130,11 @@ export function parseMonitoredAgent(
   ) {
     return undefined;
   }
+  const effectiveInstructions = instructions ?? activityTask(activity);
   return {
     scope: record["scope"],
     ...(record["worker"] === true ? { worker: true } : {}),
-    ...(instructions ? { instructions } : {}),
+    ...(effectiveInstructions ? { instructions: effectiveInstructions } : {}),
     ...(latestInstruction ? { latestInstruction } : {}),
     activity,
     paneId: record["paneId"],
@@ -170,6 +171,17 @@ export function recordForPanel(
     ...(lastAssistantId ? { lastAssistantId } : {}),
     ...(notifiedExtensionMessages ? { notifiedExtensionMessages } : {}),
   };
+}
+
+export function compactMonitoredAgent<T extends MonitoredAgent>(
+  record: T
+): Omit<T, "instructions"> & { instructions?: string } {
+  const task = activityTask(record.activity);
+  if (task && record.instructions === task) {
+    const { instructions: _duplicate, ...rest } = record;
+    return rest;
+  }
+  return record;
 }
 
 export function sameMonitorRecord(

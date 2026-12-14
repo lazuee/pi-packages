@@ -7,13 +7,13 @@ import type {
 
 import { acceptFocus, readFocus } from "./agents-focus.js";
 import type { AgentFleet } from "./fleet/index.js";
-import { acceptFocusChannel } from "./peer-channel.js";
 import {
   MAX_CHANNEL_FRAME_BYTES,
   socketChannel,
 } from "./remote/shepherdr-channel.mjs";
 import { PEER_PROTOCOL } from "./remote/shepherdr-peer.mjs";
 import type { PaneInfo } from "./types.js";
+import { acceptFocusChannel } from "./voice-handoff.js";
 
 /** Focus admission owns its duplex buffering; the inbox retains authenticated socket lifetime. */
 export function receivePeerFocus(

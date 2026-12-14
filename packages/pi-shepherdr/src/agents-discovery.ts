@@ -27,129 +27,74 @@ function describeProfiles(profiles: Map<string, AgentProfile>) {
   );
 }
 
-export async function agentsHelp(
-  boardAvailable = false,
-  gpt = false
+export async function describeAgentsActions(
+  boardAvailable = false
 ): Promise<Record<string, unknown>> {
   const profiles = await loadAgentProfiles();
   return {
-    commands: gpt
-      ? "commands:true lists slash commands/descriptions, NEVER executes; default=this session; target/machine→another"
-      : "commands: true lists available slash commands with descriptions; defaults to this session, target and machine optionally select another session; does not execute commands",
+    call: 'Pass { action: "<name>", ...args } (or {} for actions and args)',
+    commands:
+      "commands:true lists slash commands+descriptions; target with optional machine→another session",
     actions: {
-      help: "",
       list: "machine?",
       find: "query? status? machine?",
-      focus: "target machine? voice? handoff?",
-      spawn: `agent_type label message name? machine? placement? workspace? cwd? base? blocking? allow_writes?${
-        boardAvailable ? " board_thread_id?" : ""
-      }`,
-      watch: "target machine?",
-      unwatch: "target machine?",
-      kill: "target machine?",
-      send: "target message machine?",
-      assign: "target message machine? blocking?",
-      attach: "target context? board? machine?",
-      detach: "target context? board? machine?",
+      focus:
+        "target machine? voice? handoff? → move to a running session without assigning work",
+      spawn:
+        "agent_type label message name? machine? placement? workspace? cwd? base? blocking?" +
+        (boardAvailable ? " board_thread_id?" : ""),
+      send: "target message|task wait?: boolean (task only) machine?",
+      watch: "target enabled: true|false machine?",
+      sharing: boardAvailable
+        ? "target operation: attach|detach scope: context|board|both machine?"
+        : "target operation: attach|detach scope: context machine?",
       read: "target machine? source=latest|visible|recent? lines?",
       reply: "target extension id message machine?",
     },
     rules: {
-      peers: gpt
-        ? "Existing session≠your sub-agent; send/watch need no attach. Contact≠shared Notes/Board; attach changes membership"
-        : "Existing sessions may be independent peers, not your sub-agents. Messaging and watching need no attachment. Contact does not imply shared Notes or Board membership; attach changes sharing",
-      read: gpt
-        ? "latest(default)=last reply+pending extension messages; visible=current TUI screen; recent=TUI scrollback, lines default 40. Findings→returned Notes path if shared Notes available"
-        : "latest (default) returns the last reply and pending extension messages; visible reads the current TUI screen; recent reads TUI scrollback, lines default 40. For findings, read the returned Notes path when shared Notes is available",
-      reply: gpt
-        ? "Extension report/read template required; send≠resolve; returns after acceptance, never waits resumed work"
-        : "Use the extension-authored template from its report/read; send does not resolve it. Replies return after acceptance, without waiting for resumed work",
-      machine: gpt
-        ? "machine omitted=local Pi host; list/find omitted=all machines; select current machine name or ID from list"
-        : "Omit for local (host running Pi); list/find omit for all machines. Select a current machine name or ID from list",
-      target: gpt
-        ? "target=Pi session reference or terminal; /root=live spawn root"
-        : "Use the Pi session reference or terminal target; /root selects the live root of saved spawn ancestry",
-      resume: gpt
-        ? "send/assign to owned closed worker→resume saved session+reporting unless unwatched; /quit never resumes"
-        : "Sending or assigning to an owned closed worker resumes its saved session and reporting unless unwatched; /quit never resumes",
-      kill: gpt
-        ? "Ends target terminal, then record; refuses target=this session. Already exited→ended, no kill. Outranks a wait: told to stop, not sent"
-        : "Ends the target terminal and then its record; refuses the session you call from. A program that already exited is only removed and reports no kill. A blocking wait on it is told the worker is gone instead of being left to settle",
-      label: "Short Pi session name; app tabs use default names",
+      read: "latest (default): last reply and pending extension messages. visible: screen. recent: scrollback. Use returned Notes path for shared findings",
+      reply:
+        "MUST use extension report/read template via reply, not send. Returns on acceptance without waiting for resumed work",
+      machine:
+        "Use list id or unique label; local or omitted→current host; list/find omitted→all",
+      reconnect:
+        "A selected remote reattaches when Core is connected. If login is required, ask the user to follow the hc machine login instruction. For a manual refresh, ask them to type /herdr in the controller Pi session and select Status → Refresh and reconnect.",
+      target:
+        "target=agent session reference or terminal address; /root=live spawn root",
+      resume:
+        "send to owned closed worker→resume saved session; restore reporting unless disabled",
       placement:
         "new_workspace (default) shows it in the app sidebar; new_tab needs a space ID; terminal is the bare opt-out",
       ...(boardAvailable
         ? {
-            board_thread_id: gpt
-              ? "Existing board thread→child read ref"
-              : "Existing shared-board thread; child receives a read reference",
+            board_thread_id: "Existing board thread→child read ref",
           }
         : {}),
-      send: gpt
-        ? "Messages wake idle agents; ONLY concrete blocker/ownership conflict/usable handoff that changes next action. NO acknowledgements/status-only/standby. Close→/quit directly, NO preceding message or wait/watch"
-        : "Messages wake idle agents. Send only a concrete blocker, ownership conflict or usable handoff that changes the recipient's next action; skip acknowledgements, status-only updates and standby reminders. Close with /quit directly, without another message first. No waiting or watching.",
-      assign: gpt
-        ? "Delegate/update work; active→share pending result, NEVER replace wait"
-        : "Delegate or update work; active updates share its pending result, never replace an existing wait",
-      focus: gpt
-        ? "Running session; passive arrival+return call, NO task/watch; voice default false, true=async active mic transfer; handoff=context; remote=target Herdr session≠client machine"
-        : "Select a running session; passive arrival with return call, no task/watch. voice defaults false; true carries the active microphone asynchronously. handoff adds context. Remote focus selects the target's Herdr session, not the client's machine",
-      attach: boardAvailable
-        ? gpt
-          ? "Idle target; context/board=independent sharing/membership; omitted=false, at least one true; NO task/watch"
-          : "Idle target; context/board choose shared access and board membership independently; omitted=false, at least one true; no task/watch"
-        : gpt
-          ? "Idle target; context:true=shared notes/history; boards unavailable; NO task/watch"
-          : "Idle target; context:true shares notes/history; shared boards unavailable; no task/watch",
-      detach: gpt
-        ? "Idle target; stop context/board independently; omitted=false, at least one true; counterpart checkpoints remain readonly"
-        : "Stop context/board independently; omitted=false, at least one true; retain counterpart checkpoints read-only; idle target",
-      blocking: gpt
-        ? "spawn/assign default false→dispatch then return; true→wait unbounded for result; profile overrides spawn. Parallel blocking calls: await Promise.allSettled. Background reports automatic→do other work/end turn, NO poll or await timers/extra Promises"
-        : "spawn/assign return after dispatch by default. Set blocking:true to wait for the result, however long it takes; profile blocking overrides spawn. Use await Promise.allSettled for parallel blocking calls, including failures. Background reports arrive automatically: do other work or end this turn, never poll or await timers or extra Promises for reports",
-      share_context: gpt
-        ? "Profile false→isolated notes/history; otherwise→controller sharing setting"
-        : "Profile false isolates notes/history; otherwise follows controller sharing setting",
-      watch: gpt
-        ? "Delegation/watch→report subsequent work UNTIL unwatch/close"
-        : "Delegation and watch keep reporting subsequent work until unwatch or close",
-      prompt: gpt
-        ? "Task + done criteria + needed context. Give real constraints; let the worker choose how. Assign shared work once. Redirecting? Keep the original task covered"
-        : "State the task, what counts as done, and any context or constraints. Leave the approach to the worker. Assign shared work once. If you redirect a worker, keep its original task covered.",
-      slash: gpt
-        ? "Leading / routes target commands/skills/templates; commands skip task wait EVEN assign/spawn; blocked→choices; /quit exits Pi+closes terminal"
-        : "Leading / routes target commands/skills/templates. Commands skip task waiting, even with assign/spawn; blocked commands return available choices. /quit shuts down Pi and closes its terminal",
-      reuse: gpt
-        ? "Keep each agent until task verified complete; corrections→same agent; then close. Unrelated task→new agent; reviews independent"
-        : "Keep each agent available until its task is verified complete; return corrections to it before closing. Use separate agents for unrelated work and independent reviews.",
-      ...(profiles.has("committer")
-        ? {
-            committer:
-              "Default for any commit, whether the user asks for one or an agent decides to; read-only agents that only commit exempt themselves",
-          }
-        : {}),
-      ...(profiles.has("reviewer")
-        ? {
-            reviewer:
-              "When the task must produce a judgement on existing work; pass base for a branch range",
-          }
-        : {}),
-      ...(profiles.has("explorer")
-        ? {
-            explorer:
-              "When the task must produce facts about existing code; read-only",
-          }
-        : {}),
+      send: "message → blocker, ownership conflict or actionable handoff. No new supervision. Act first → report outcomes that affect peer work. Plans only for advance coordination. Skip acknowledgements, status-only updates, standby reminders. task → delegate and supervise. Active task → keep existing wait. Idle target → wake",
+      focus: "voice:true transfers the mic. handoff supplies arrival context",
+      sharing:
+        "Idle target only. context → Notes/history. Context detach → read-only counterpart checkpoints",
+      completion:
+        "spawn blocking:true or send task wait:true → wait for outcome. Spawn profile can override. Otherwise return on dispatch → automatic report. MUST NOT poll",
+      watch:
+        "Spawn, delegate or enabled:true → report subsequent work until disabled or closed. enabled:false → stop reports, not work",
+      slash:
+        "Leading / runs a target command without waiting for task completion. Close a finished worker with send /quit",
+      reuse:
+        "Keep each agent until task verified complete; corrections→same agent; next phase (e.g. exploration→implementation)→MAY ask same worker to switch roles via new_context({role}) in place to keep its notes/history instead of /quit+respawn. Unrelated task→new agent; reviews independent",
       ...(profiles.has("general")
-        ? {
-            general:
-              "When the task must produce changed files; the only one that writes. Sparingly while orchestrating",
-          }
+        ? { general: "Only when requested or orchestrating" }
         : {}),
     },
     profiles: describeProfiles(profiles),
-    advanced: "hc --skill: terminal processes and machines",
+    advanced: {
+      agents:
+        "MUST use agents for supported Pi agent operations, even when the Herdr manuals show CLI alternatives.",
+      core: "Non-agent processes and persistent terminals, remote commands and files, machine setup → hc --skill",
+      core_background:
+        "hc run --bg → parent exit note unless notes off or --no-notify. Other work or end turn. No sleep, hc get/read loops or log checks for exit. hc wait only if exit/readiness blocks progress or needed result won't arrive by note.",
+      app: "Window layout (spaces, tabs, panes) → herdr-app --skill",
+    },
   };
 }
 
@@ -228,7 +173,6 @@ export async function listFleetAgents(
     await Promise.all(
       machines.map(async (machine) => {
         if (!machine.snapshot) return [];
-        const runtime = fleet.connected(machine.id);
         return (
           await Promise.all(
             machine.snapshot.agents
@@ -247,7 +191,7 @@ export async function listFleetAgents(
                 );
                 try {
                   result["agent"] = await nativeAgentName(
-                    runtime.client,
+                    fleet.connected(machine.id).client,
                     agent
                   );
                 } catch {
@@ -275,6 +219,7 @@ export async function listFleetAgents(
         snapshot: _snapshot,
         monitoredPaneIds: _monitoredPaneIds,
         session: _session,
+        target: _host,
         ...machine
       }) => machine
     ),

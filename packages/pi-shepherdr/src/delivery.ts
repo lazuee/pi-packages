@@ -1,5 +1,3 @@
-import { randomUUID } from "node:crypto";
-
 import type {
   ExtensionAPI,
   ExtensionContext,
@@ -10,9 +8,17 @@ import type {
   CodexDeveloperMessageOptions,
   CodexDeveloperMessageRequest,
 } from "@howaboua/pi-codex-conversion/developer-messages";
+import { admitCustomTurn } from "@howaboua/pi-codex-wire/developer-delivery";
 
 const contexts = new WeakMap<ExtensionAPI, ExtensionContext>();
-const PENDING_MESSAGE = "herdr-pending-message";
+const inFlightSteers = new WeakMap<
+  ExtensionAPI,
+  Array<{
+    sessionId: string;
+    sentAt: number;
+    message: CodexDeveloperCustomMessage;
+  }>
+>();
 
 /** PCC's public broker also works when its package cannot resolve from this extension. */
 export function registerInferenceBriefing(
@@ -51,60 +57,44 @@ export function registerInferenceBriefing(
     },
   };
 }
-interface PendingMessage {
-  sessionId: string;
-  message: CodexDeveloperCustomMessage & {
-    details: { herdrAdmissionId: string };
-  };
-  queued?: boolean;
-}
 export function registerDeveloperDelivery(pi: ExtensionAPI): void {
-  pi.on("session_start", (event, ctx) => {
+  pi.on("session_start", (_event, ctx) => {
     contexts.set(pi, ctx);
-    const entries = ctx.sessionManager.getEntries();
-    const pending = entries.flatMap((entry) =>
-      entry.type === "custom" && entry.customType === PENDING_MESSAGE
-        ? [readPendingMessage(entry.data)]
-        : []
-    );
-    const queued = new Set(
-      pending
-        .filter((data) => data.queued)
-        .map((data) => data.message.details.herdrAdmissionId)
-    );
-    const delivered = new Set(
-      entries.flatMap((entry) =>
-        entry.type === "custom_message" &&
-        entry.details &&
-        typeof entry.details === "object" &&
-        "herdrAdmissionId" in entry.details
-          ? [entry.details.herdrAdmissionId]
-          : []
-      )
-    );
-    for (const data of pending) {
-      const id = data.message.details.herdrAdmissionId;
-      if (
-        data.sessionId !== ctx.sessionManager.getSessionId() ||
-        delivered.has(id) ||
-        (event.reason === "reload" && queued.has(id))
-      )
-        continue;
-      pi.sendMessage(data.message, {
+    inFlightSteers.delete(pi);
+  });
+  pi.on("agent_end", (_event, ctx) => {
+    const pending = inFlightSteers.get(pi);
+    if (!pending?.length) return;
+    inFlightSteers.delete(pi);
+    const sessionId = ctx.sessionManager.getSessionId();
+    const candidates = pending.filter((item) => item.sessionId === sessionId);
+    if (!candidates.length) return;
+    const branch = ctx.sessionManager.getBranch();
+    let preserved = 0;
+    for (const item of candidates) {
+      const delivered = branch.some(
+        (entry) =>
+          entry.type === "custom_message" &&
+          entry.customType === item.message.customType &&
+          entry.content === item.message.content &&
+          Date.parse(entry.timestamp) >= item.sentAt - 1000
+      );
+      if (delivered) continue;
+      pi.sendMessage(item.message, {
         deliverAs: "nextTurn",
         triggerTurn: false,
       });
-      delivered.add(id);
-      if (!data.queued)
-        pi.appendEntry(PENDING_MESSAGE, { ...data, queued: true });
-      ctx.ui.notify(
-        "Pending coordination restored. Send a message to continue.",
-        "warning"
-      );
+      preserved += 1;
     }
+    if (preserved > 0)
+      ctx.ui.notify(
+        `Preserved ${preserved} pending ${preserved === 1 ? "report" : "reports"} from the interrupted turn for your next message.`,
+        "info"
+      );
   });
   pi.on("session_shutdown", () => {
     contexts.delete(pi);
+    inFlightSteers.delete(pi);
   });
   pi.on("input", (event, ctx) => {
     // Input hooks run before Pi reserves a user kickoff; only real steering is promoted.
@@ -132,36 +122,6 @@ export function registerDeveloperDelivery(pi: ExtensionAPI): void {
   });
 }
 
-function readPendingMessage(value: unknown): PendingMessage {
-  if (
-    value &&
-    typeof value === "object" &&
-    "sessionId" in value &&
-    typeof value.sessionId === "string" &&
-    "message" in value &&
-    value.message &&
-    typeof value.message === "object"
-  ) {
-    const message = value.message as PendingMessage["message"];
-    if (
-      typeof message.customType === "string" &&
-      typeof message.content === "string" &&
-      typeof message.display === "boolean" &&
-      message.details &&
-      typeof message.details === "object" &&
-      typeof message.details.herdrAdmissionId === "string"
-    )
-      return {
-        sessionId: value.sessionId,
-        message,
-        queued: "queued" in value && value.queued === true,
-      };
-  }
-  throw new Error(
-    "Stored pending coordination is invalid. Reload a valid session before continuing."
-  );
-}
-
 export function sendPolicyMessage(
   pi: ExtensionAPI,
   message: CodexDeveloperCustomMessage,
@@ -170,27 +130,17 @@ export function sendPolicyMessage(
   if (trySendDeveloperMessage(pi, message, options)) return;
   const ctx = contexts.get(pi);
   if (options.deliverAs !== "nextTurn" && options.triggerTurn && ctx) {
-    const request: {
-      protocol: 1;
-      ctx: ExtensionContext;
-      preparation?: Promise<void>;
-    } = { protocol: 1, ctx };
-    pi.events.emit("pi-notes-compaction:custom-turn-admission:v1", request);
-    if (request.preparation) {
+    const preparation = admitCustomTurn(pi, ctx);
+    if (preparation) {
       const sessionId = ctx.sessionManager.getSessionId();
-      const pending = {
-        ...message,
-        details: { ...message.details, herdrAdmissionId: randomUUID() },
-      };
-      pi.appendEntry(PENDING_MESSAGE, { sessionId, message: pending });
-      void request.preparation
+      void preparation
         .then(() => {
           if (
             contexts.get(pi) !== ctx ||
             ctx.sessionManager.getSessionId() !== sessionId
           )
             throw new Error("Session changed before message delivery");
-          pi.sendMessage(pending, options);
+          pi.sendMessage(message, options);
         })
         .catch((error) => {
           if (contexts.get(pi) !== ctx) return;
@@ -201,6 +151,21 @@ export function sendPolicyMessage(
         });
       return;
     }
+  }
+  if (
+    ctx &&
+    !ctx.isIdle() &&
+    options.deliverAs !== "nextTurn" &&
+    options.deliverAs !== "followUp" &&
+    options.triggerTurn !== false
+  ) {
+    const list = inFlightSteers.get(pi) ?? [];
+    list.push({
+      sessionId: ctx.sessionManager.getSessionId(),
+      sentAt: Date.now(),
+      message,
+    });
+    inFlightSteers.set(pi, list);
   }
   pi.sendMessage(message, options);
 }

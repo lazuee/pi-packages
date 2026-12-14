@@ -3,12 +3,14 @@ import type {
   ExtensionContext,
 } from "@earendil-works/pi-coding-agent";
 import type * as AgentRelationship from "@howaboua/pi-codex-conversion/agent-relationship";
+import { discoverCodexAgentRelationships } from "@howaboua/pi-codex-wire/agent-relationship";
 import type {
+  SavedSessionLoader,
+  SavedSessionLocator,
   SharedContextRequest,
   SharedContextResult,
 } from "@lazuee/pi-agent-comms/context-sharing";
 
-import { attachmentOwner, attachmentRoutes } from "./attachment-protocol.js";
 import type { AgentBoard } from "./board/host.js";
 import type { AgentFleet } from "./fleet/index.js";
 import { connectNotesContextSharing } from "./notes-discovery.js";
@@ -16,8 +18,64 @@ import {
   listenContext,
   sessionContextPath,
 } from "./remote/shepherdr-context.mjs";
-import { savedContextLoader } from "./saved-context.js";
 import { SharedAgentContext } from "./shared-context.js";
+
+/** Discovery supplies locations, never family membership or permission to read them. */
+function savedContextLoader(fleet: AgentFleet): SavedSessionLoader {
+  return Object.assign(
+    (location: SavedSessionLocator, history: boolean, signal?: AbortSignal) =>
+      fleet
+        .connected(location.machine)
+        .client.readSavedSession(location.sessionFile, history, signal),
+    {
+      async find(threadId: string, signal?: AbortSignal) {
+        signal?.throwIfAborted();
+        const machines = fleet.statuses();
+        const connected = machines.filter(
+          (machine) => machine.status === "connected"
+        );
+        const results = await Promise.allSettled(
+          connected.map(async (machine) => ({
+            machine: machine.id,
+            paths: await fleet
+              .connected(machine.id)
+              .client.findSavedSessions(threadId, signal),
+          }))
+        );
+        signal?.throwIfAborted();
+        const locations: SavedSessionLocator[] = [];
+        const unavailable = machines
+          .filter((machine) => machine.status !== "connected")
+          .map((machine) => machine.label ?? machine.id);
+        for (const [index, result] of results.entries()) {
+          if (result.status === "rejected") {
+            const machine = connected[index];
+            if (machine) unavailable.push(machine.label ?? machine.id);
+            continue;
+          }
+          const { machine, paths } = result.value;
+          if (
+            !Array.isArray(paths) ||
+            paths.some((path) => typeof path !== "string" || !path)
+          )
+            throw new Error("Saved session lookup returned invalid locations");
+          for (const sessionFile of paths)
+            locations.push({ machine, sessionFile });
+        }
+        // A missing peer cannot veto candidates elsewhere; Notes verifies them.
+        // Without candidates, report incomplete discovery rather than absence.
+        if (!locations.length && unavailable.length)
+          throw Object.assign(
+            new Error(
+              `Saved session search unavailable on ${unavailable.join(", ")}. Reconnect and check Pi session storage access, then retry.`
+            ),
+            { code: "SAVED_SESSION_UNAVAILABLE" }
+          );
+        return locations;
+      },
+    }
+  );
+}
 
 export async function registerSharedAgentContext(
   pi: ExtensionAPI,
@@ -28,35 +86,12 @@ export async function registerSharedAgentContext(
   const connection = connectNotesContextSharing(pi, () => {
     if (started) connectRoutes();
   });
-  let relationships:
-    | ReturnType<(typeof AgentRelationship)["connectCodexAgentRelationships"]>
-    | undefined;
-  try {
-    const relationshipApi =
-      await import("@howaboua/pi-codex-conversion/agent-relationship");
-    relationships = relationshipApi.connectCodexAgentRelationships(pi);
-  } catch (error) {
-    const failure = error as { code?: string; message?: string };
-    if (
-      !(
-        (failure.code === "ERR_MODULE_NOT_FOUND" ||
-          failure.code === "MODULE_NOT_FOUND" ||
-          failure.code === "ERR_PACKAGE_PATH_NOT_EXPORTED") &&
-        failure.message?.includes("pi-codex-conversion")
-      )
-    )
-      throw error;
-  }
   const notes = () =>
     connection?.service?.registerSavedSessionLoader
       ? connection.service
       : undefined;
-  const shared = new SharedAgentContext(
-    pi,
-    fleet,
-    notes,
-    board,
-    () => relationships?.service
+  const shared = new SharedAgentContext(pi, fleet, notes, board, () =>
+    discoverCodexAgentRelationships(pi)
   );
   let close: (() => Promise<void>) | undefined;
   let unregister: (() => void) | undefined;
@@ -90,28 +125,17 @@ export async function registerSharedAgentContext(
       savedContextLoader(fleet)
     );
     unregister = notes()?.registerRouter(
-      Object.assign(
-        async (
-          context: ExtensionContext,
-          request: SharedContextRequest,
-          signal?: AbortSignal
-        ) =>
-          shared.handle(
-            context,
-            { operation: "context", request, visited: [] },
-            signal
-          ) as Promise<SharedContextResult>,
-        {
-          requiresRemoteScope: (context: ExtensionContext) =>
-            attachmentOwner(context)?.context?.controller.storage ===
-              "remote" ||
-            attachmentRoutes(context).some(
-              (route) =>
-                route.phase === "ready" &&
-                route.plan.context?.target.storage === "remote"
-            ),
-        }
-      )
+      async (
+        context: ExtensionContext,
+        request: SharedContextRequest,
+        signal?: AbortSignal
+      ) => {
+        return shared.handle(
+          context,
+          { operation: "context", request, visited: [] },
+          signal
+        ) as Promise<SharedContextResult>;
+      }
     );
   };
   pi.on("session_start", async () => {
@@ -130,7 +154,6 @@ export async function registerSharedAgentContext(
     unregisterSaved?.();
     await close?.();
     connection?.dispose();
-    relationships?.dispose();
   });
   fleet.setContextRelay(
     (ctx, request, signal) => shared.handle(ctx, request, signal),

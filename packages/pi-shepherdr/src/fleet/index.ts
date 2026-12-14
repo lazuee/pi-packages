@@ -1,3 +1,5 @@
+import { addAbortListener } from "node:events";
+
 import type {
   ExtensionAPI,
   ExtensionContext,
@@ -22,7 +24,7 @@ import {
   machineSnapshots,
   statusFor,
 } from "./inspection.js";
-import { errorMessage, LOCAL_MACHINE } from "./machine.js";
+import { errorMessage, LOCAL_MACHINE, resolveMachine } from "./machine.js";
 import type {
   ConnectedMachine,
   MachineRuntime,
@@ -230,6 +232,38 @@ export class AgentFleet {
 
   list(): ScopedMonitoredAgent[] {
     return listAgents(this.runtimes);
+  }
+  async prepareSelectedMachine(
+    machine: string | undefined,
+    signal: AbortSignal
+  ): Promise<string | undefined> {
+    signal.throwIfAborted();
+    if (machine === undefined) return;
+    const ctx = this.context;
+    if (!ctx) throw this.inactiveError();
+    const name = resolveMachine(this.runtimes, machine);
+    const runtime = this.runtimes.get(name);
+    if (!runtime || runtime.local || runtime.status === "connected")
+      return name;
+    const generation = this.generation;
+    const sessionId = ctx.sessionManager.getSessionId();
+    const attempt = this.connectMachine(name, generation, false);
+    // Cancelling one caller must not cancel a shared attachment.
+    const { promise: aborted, reject } = Promise.withResolvers<never>();
+    const listener = addAbortListener(signal, () => reject(signal.reason));
+    try {
+      await Promise.race([attempt, aborted]);
+    } finally {
+      listener[Symbol.dispose]();
+    }
+    signal.throwIfAborted();
+    if (
+      !this.isCurrent(generation, ctx) ||
+      ctx.sessionManager.getSessionId() !== sessionId ||
+      this.runtimes.get(name) !== runtime
+    )
+      throw new Error("Session or machine changed; retry the agent action");
+    return name;
   }
   localMachine(): string {
     if (!this.localCoreId)

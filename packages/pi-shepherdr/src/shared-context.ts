@@ -4,7 +4,7 @@ import type {
   ExtensionAPI,
   ExtensionContext,
 } from "@earendil-works/pi-coding-agent";
-import type { CodexAgentRelationshipService } from "@howaboua/pi-codex-conversion/agent-relationship";
+import type { CodexAgentRelationshipService } from "@howaboua/pi-codex-wire/agent-relationship";
 import type {
   ContextSharingService,
   SharedContextRequest,
@@ -342,7 +342,7 @@ export class SharedAgentContext {
         );
     }
     throw new Error(
-      `No shared context agent ${request.agentName} in this session family`
+      `No shared context agent ${request.agentName} is reachable from this session. Request a handoff from the owner.`
     );
   }
 

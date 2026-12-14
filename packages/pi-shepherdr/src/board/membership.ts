@@ -19,9 +19,10 @@ import type { BoardBinding } from "../board/records.js";
 import type { ConnectedMachine } from "../fleet/index.js";
 
 function sameMembership(left: BoardBinding, right: BoardBinding) {
-  const { legacyAgentName: _left, ...a } = parseBinding(left);
-  const { legacyAgentName: _right, ...b } = parseBinding(right);
-  return isDeepStrictEqual({ ...a, enabled: false }, { ...b, enabled: false });
+  return isDeepStrictEqual(
+    { ...parseBinding(left), enabled: false },
+    { ...parseBinding(right), enabled: false }
+  );
 }
 
 function adoptedBinding(desired: BoardBinding, sessionId: string) {
@@ -75,9 +76,8 @@ export class BoardMembership {
       );
     if (!ctx.sessionManager.getSessionFile())
       throw new Error("Board attachment requires a saved controller session");
-    const { legacyAgentName: _legacy, ...board } = own;
     return {
-      ...board,
+      ...own,
       upstream,
       sessionId: targetSessionId,
       agentName: `/${targetSessionId}`,

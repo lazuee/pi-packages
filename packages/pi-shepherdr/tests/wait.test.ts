@@ -536,17 +536,17 @@ describe("inactive reason", () => {
 });
 
 describe("wait contract", () => {
-  test("blocking is the only wait control", () => {
+  test("wait is the only wait control", () => {
     expect(
       parseAgentsRequest({
-        action: "assign",
+        action: "send",
         target: "p",
-        message: "m",
-        blocking: true,
-      }).blocking
-    ).toBe(true);
-    // The wait is unbounded, so the field is gone from every action.
-    for (const action of ["assign", "spawn", "reply"] as const)
+        task: "m",
+        wait: true,
+      })
+    ).toMatchObject({ wait: true });
+    // The wait is unbounded, so a timeout is refused on every action.
+    for (const action of ["send", "spawn", "reply"] as const)
       expect(() =>
         parseAgentsRequest({
           action,

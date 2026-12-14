@@ -2,13 +2,15 @@ import { isDeepStrictEqual } from "node:util";
 
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import type {
+  ContextAgentIdentity,
   ContextSharingService,
   SharedContextRequest,
   SharedContextResult,
 } from "@lazuee/pi-agent-comms/context-sharing";
 
-import type { AttachmentNotes } from "./attachment-notes.js";
 import {
+  ATTACHMENT_CONTEXT_CHANGED,
+  type AttachmentRoute,
   attachmentOwner,
   attachmentRoutes,
   canonicalContextIdentity,
@@ -18,12 +20,158 @@ import {
   remapParams,
   remapResult,
 } from "./attachment-protocol.js";
-import type { AttachmentRoute } from "./attachment-protocol.js";
+import { NOTES_UNAVAILABLE } from "./notes-discovery.js";
 import {
   isContextUnavailable,
   requestContext,
   sessionContextPath,
 } from "./remote/shepherdr-context.mjs";
+
+/** Read-only continuity when a live owner disappears. Notes owns parsing. */
+export class AttachmentNotes {
+  private readonly getService: () => ContextSharingService | undefined;
+  constructor(getService: () => ContextSharingService | undefined) {
+    this.getService = getService;
+  }
+  private service() {
+    const service = this.getService();
+    if (
+      !service?.exportAttachmentNotes ||
+      !service.parseAttachmentNotes ||
+      !service.readAttachmentNotes
+    )
+      throw new Error(NOTES_UNAVAILABLE);
+    return {
+      export: service.exportAttachmentNotes,
+      parse: service.parseAttachmentNotes,
+      read: service.readAttachmentNotes,
+      validate: service.validateAttachmentNotes,
+    };
+  }
+  export(ctx: ExtensionContext) {
+    return this.service().export(ctx);
+  }
+  validate(snapshot: unknown, identity: ContextAgentIdentity) {
+    const service = this.service();
+    if (service.validate) return service.validate(snapshot, identity);
+    this.service().read(snapshot, {
+      action: "list_files_by_prefix",
+      prefix: `${identity.agentName}/notes`,
+    });
+  }
+  async verify(
+    _ctx: ExtensionContext,
+    snapshot: unknown,
+    identity: ContextAgentIdentity,
+    _alreadyShared = false
+  ) {
+    this.validate(snapshot, identity);
+  }
+  checkTransport(value: unknown) {
+    if (Buffer.byteLength(JSON.stringify(value), "utf8") > 7 * 1024 * 1024)
+      throw new Error(
+        "Checkpoints exceed transport limit. No attach or detach committed"
+      );
+  }
+  canRead(request: SharedContextRequest) {
+    return (
+      request.namespace === "notes" &&
+      ["read_file", "list_files_by_prefix", "search_contents"].includes(
+        String(request.params["action"])
+      )
+    );
+  }
+  async read(
+    request: SharedContextRequest,
+    identity: ContextAgentIdentity,
+    retained: unknown,
+    detached: boolean,
+    persisted: () => Promise<unknown>,
+    liveError?: unknown
+  ): Promise<SharedContextResult> {
+    if (request.namespace !== "notes")
+      throw new Error(
+        "Counterpart history needs its live attached owner. Native history unchanged"
+      );
+    if (!this.canRead(request))
+      throw new Error(
+        "Read-only checkpoints. Resume the attached owner to write notes"
+      );
+    let snapshot = retained;
+    let source = "retained-checkpoints";
+    let unavailable: string | undefined;
+    let savedAt: number | undefined;
+    if (!detached) {
+      try {
+        const result = await persisted();
+        if (
+          !result ||
+          typeof result !== "object" ||
+          !("entries" in result) ||
+          !("savedAt" in result) ||
+          typeof result.savedAt !== "number"
+        )
+          throw new Error("Invalid persisted checkpoint response");
+        snapshot = this.service().parse(result.entries, identity);
+        savedAt = result.savedAt;
+        source = "persisted-owner-checkpoints";
+      } catch (error) {
+        unavailable = String(error);
+      }
+    }
+    if (
+      !snapshot ||
+      typeof snapshot !== "object" ||
+      !("timestamp" in snapshot) ||
+      typeof snapshot.timestamp !== "number"
+    )
+      throw new Error("Invalid retained checkpoint timestamp");
+    const details = {
+      source,
+      read_only: true,
+      captured_at:
+        new Date(snapshot.timestamp).toISOString().slice(0, 16) + "Z",
+      ...(savedAt === undefined
+        ? {}
+        : { saved_at: new Date(savedAt).toISOString().slice(0, 16) + "Z" }),
+      ...(detached
+        ? { detached: true }
+        : {
+            live_unavailable: String(liveError),
+            ...(unavailable
+              ? { persisted_unavailable: unavailable, stale: true }
+              : {}),
+          }),
+    };
+    const warning = `Read-only checkpoints captured ${details.captured_at}.${
+      detached
+        ? " Counterpart detached."
+        : unavailable
+          ? " Live owner and saved updates unavailable. May be stale; resume the counterpart for current notes."
+          : " Live owner unavailable."
+    }`;
+    const result = this.service().read(snapshot, request.params, {
+      read_only: true,
+      captured_at: details.captured_at,
+      ...(savedAt === undefined ? {} : { saved_at: details.saved_at }),
+      warning,
+    });
+    if (
+      !result.details.codexHistoryNotes ||
+      typeof result.details.codexHistoryNotes !== "object" ||
+      !("warning" in result.details.codexHistoryNotes) ||
+      result.details.codexHistoryNotes["warning"] !== warning
+    )
+      throw new Error("Update Notes to read retained attached checkpoints");
+    return {
+      ...result,
+      details: {
+        ...result.details,
+        codexHistoryNotes: { ...result.details.codexHistoryNotes, ...details },
+      },
+    };
+  }
+}
 
 /** Routes counterpart aliases and preserves read-only checkpoint recovery policy. */
 export class AttachmentRouting {
@@ -35,6 +183,67 @@ export class AttachmentRouting {
   ) {
     this.getService = getService;
     this.notes = notes;
+  }
+  private async forwardOrReadNotes(options: {
+    native: ContextAgentIdentity;
+    expectedNative: Parameters<typeof canonicalContextIdentity>[0];
+    counterpart: ContextAgentIdentity;
+    alias: string;
+    request: SharedContextRequest;
+    detachedNotes: unknown;
+    retainedNotes: unknown;
+    forwardLive: (next: SharedContextRequest) => Promise<SharedContextResult>;
+    readPersisted: () => Promise<unknown>;
+    signal?: AbortSignal | undefined;
+  }): Promise<SharedContextResult> {
+    if (
+      !isDeepStrictEqual(
+        options.native,
+        canonicalContextIdentity(options.expectedNative)
+      )
+    )
+      throw new Error(ATTACHMENT_CONTEXT_CHANGED);
+    const next: SharedContextRequest = {
+      ...options.request,
+      sessionId: options.counterpart.sessionId,
+      agentName: remap(
+        options.request.agentName,
+        options.alias,
+        options.counterpart.agentName
+      ),
+      params: remapParams(
+        options.request.params,
+        options.alias,
+        options.counterpart.agentName
+      ),
+    };
+    let result: SharedContextResult;
+    if (!options.detachedNotes) {
+      try {
+        result = await options.forwardLive(next);
+      } catch (error) {
+        options.signal?.throwIfAborted();
+        if (!this.notes.canRead(next) || !isContextUnavailable(error))
+          throw error;
+        result = await this.notes.read(
+          next,
+          options.counterpart,
+          options.retainedNotes,
+          false,
+          options.readPersisted,
+          error
+        );
+      }
+    } else {
+      result = await this.notes.read(
+        next,
+        options.counterpart,
+        options.detachedNotes,
+        true,
+        async () => undefined
+      );
+    }
+    return remapResult(result, options.counterpart.agentName, options.alias);
   }
   async route(
     ctx: ExtensionContext,
@@ -54,68 +263,30 @@ export class AttachmentRouting {
     );
     if (child?.plan.context) {
       const link = child.plan.context;
-      const alias =
-        request.agentName === `/${child.plan.targetSessionId}`
-          ? request.agentName
-          : link.alias;
-      if (!isDeepStrictEqual(native, canonicalContextIdentity(link.controller)))
-        throw new Error(
-          "Shared notes are unavailable. Use messages to exchange the context you need."
-        );
-      const next = {
-        ...request,
-        sessionId: link.target.sessionId,
-        agentName: remap(request.agentName, alias, link.target.agentName),
-        params: remapParams(request.params, alias, link.target.agentName),
-      };
-      let result: SharedContextResult;
-      if (link.target.storage === "remote") {
-        if (child.detached?.context && !this.notes.canRead(next))
-          throw new Error(
-            "Detached counterpart checkpoints are read-only; native history is unchanged"
-          );
-        result = await this.notes.remote(
-          ctx,
-          child.detached?.context ?? link.targetNotes,
-          next,
-          signal
-        );
-      } else if (child.detached?.context) {
-        result = await this.notes.read(
-          next,
-          link.target,
-          child.detached.context,
-          true,
-          async () => {
-            /* empty */
-          }
-        );
-      } else {
-        try {
-          result = (await send(child, {
+      return this.forwardOrReadNotes({
+        native,
+        expectedNative: link.controller,
+        counterpart: link.target,
+        alias:
+          request.agentName === `/${child.plan.targetSessionId}`
+            ? request.agentName
+            : link.alias,
+        request,
+        detachedNotes: child.detached?.context,
+        retainedNotes: link.targetNotes,
+        forwardLive: (next) =>
+          send(child, {
             operation: "context",
             request: next,
             visited,
-          })) as SharedContextResult;
-        } catch (error) {
-          signal?.throwIfAborted();
-          if (!this.notes.canRead(next) || !isContextUnavailable(error))
-            throw error;
-          result = await this.notes.read(
-            next,
-            link.target,
-            link.targetNotes,
-            false,
-            () =>
-              send(child, {
-                operation: "attachment-persisted-notes",
-                identity: link.target,
-              }),
-            error
-          );
-        }
-      }
-      return remapResult(result, link.target.agentName, alias);
+          }) as Promise<SharedContextResult>,
+        readPersisted: () =>
+          send(child, {
+            operation: "attachment-persisted-notes",
+            identity: link.target,
+          }),
+        signal,
+      });
     }
     const owner = attachmentOwner(ctx);
     const link = owner?.context;
@@ -125,75 +296,36 @@ export class AttachmentRouting {
       (inside(request.agentName, link.controllerAlias) ||
         request.agentName === `/${owner.controllerSessionId}`)
     ) {
-      const alias =
-        request.agentName === `/${owner.controllerSessionId}`
-          ? request.agentName
-          : link.controllerAlias;
-      if (!isDeepStrictEqual(native, canonicalContextIdentity(link.target)))
-        throw new Error(
-          "Shared notes are unavailable. Use messages to exchange the context you need."
-        );
-      const next = {
-        ...request,
-        sessionId: link.controller.sessionId,
-        agentName: remap(request.agentName, alias, link.controller.agentName),
-        params: remapParams(request.params, alias, link.controller.agentName),
-      };
-      const detached = detachment(ctx, owner)?.context;
-      let result: SharedContextResult;
-      if (link.controller.storage === "remote") {
-        if (detached && !this.notes.canRead(next))
-          throw new Error(
-            "Detached counterpart checkpoints are read-only; native history is unchanged"
-          );
-        result = await this.notes.remote(
-          ctx,
-          detached ?? link.controllerNotes,
-          next,
-          signal
-        );
-      } else if (detached) {
-        result = await this.notes.read(
-          next,
-          link.controller,
-          detached,
-          true,
-          async () => {
-            /* empty */
-          }
-        );
-      } else {
-        try {
-          result = (await requestContext(
+      return this.forwardOrReadNotes({
+        native,
+        expectedNative: link.target,
+        counterpart: link.controller,
+        alias:
+          request.agentName === `/${owner.controllerSessionId}`
+            ? request.agentName
+            : link.controllerAlias,
+        request,
+        detachedNotes: detachment(ctx, owner)?.context,
+        retainedNotes: link.controllerNotes,
+        forwardLive: (next) =>
+          requestContext(
             owner.upstream,
             { operation: "context", request: next, visited },
             signal
-          )) as SharedContextResult;
-        } catch (error) {
-          signal?.throwIfAborted();
-          if (!this.notes.canRead(next) || !isContextUnavailable(error))
-            throw error;
-          result = await this.notes.read(
-            next,
-            link.controller,
-            link.controllerNotes,
-            false,
-            () =>
-              requestContext(
-                link.controllerFile
-                  ? sessionContextPath(link.controllerFile)
-                  : owner.upstream,
-                {
-                  operation: "attachment-persisted-notes",
-                  identity: link.controller,
-                },
-                signal
-              ),
-            error
-          );
-        }
-      }
-      return remapResult(result, link.controller.agentName, alias);
+          ) as Promise<SharedContextResult>,
+        readPersisted: () =>
+          requestContext(
+            link.controllerFile
+              ? sessionContextPath(link.controllerFile)
+              : owner.upstream,
+            {
+              operation: "attachment-persisted-notes",
+              identity: link.controller,
+            },
+            signal
+          ),
+        signal,
+      });
     }
     return undefined;
   }

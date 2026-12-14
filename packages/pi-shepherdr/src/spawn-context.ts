@@ -4,7 +4,7 @@ import type {
   ExtensionAPI,
   ExtensionContext,
 } from "@earendil-works/pi-coding-agent";
-import type { CodexAgentRelationshipService } from "@howaboua/pi-codex-conversion/agent-relationship";
+import type { CodexAgentRelationshipService } from "@howaboua/pi-codex-wire/agent-relationship";
 import type { ContextSharingService } from "@lazuee/pi-agent-comms/context-sharing";
 
 import { nativeAgentName } from "./agent-identity.js";
@@ -87,13 +87,13 @@ export class SpawnContext {
         if (value === null)
           return {
             warning:
-              "Worker relationship marking requires Codex conversion on the target",
+              "Worker relationship requires Pi Codex Provider or Pi Codex Conversion on the target",
           };
         // Older targets preserve linkage but do not recognise cache affinity.
         if (cacheAffinityId && isDeepStrictEqual(value, linkage))
           return {
             warning:
-              "Worker started without shared cache routing; update Codex Conversion on the target to enable it",
+              "No shared cache routing. Update the target's Codex extension",
           };
         if (!isDeepStrictEqual(value, relationship))
           throw new Error(
@@ -121,7 +121,7 @@ export class SpawnContext {
       )
     )
       throw new Error(
-        "Shared context spawn cannot use profile session-selection arguments; use assign for existing agents"
+        "Shared context needs a fresh session. Use send with task for existing agents"
       );
     const parentFile = ctx.sessionManager.getSessionFile();
     if (!parentFile)
@@ -158,7 +158,7 @@ export class SpawnContext {
         );
         if (value === null)
           return {
-            warning: "Spawned without shared context: the target needs Notes",
+            warning: "Context not shared. Enable Notes on the target",
           };
         if (
           typeof value !== "object" ||
@@ -173,7 +173,7 @@ export class SpawnContext {
               value.accountScope !== binding.accountScope))
         )
           throw new Error(
-            "Spawned agent did not adopt its shared context identity and storage mode"
+            "Worker did not adopt shared context identity and storage mode"
           );
         if (ctx.sessionManager.getSessionId() !== parent.threadId)
           throw new Error("Controller session changed during spawn");
