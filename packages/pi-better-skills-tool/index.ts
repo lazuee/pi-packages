@@ -54,39 +54,10 @@ export default async function skillsExtension(pi: ExtensionAPI): Promise<void> {
       if (index) options.forceSystemPrompt += `\n\n${index}`;
     }
   });
-  let gpt = false;
   const tool = createSkillsTool({
     getLoadedSkills: () => loadedSkills,
-    isGpt: () => gpt,
   });
-  const ordinaryGuidelines = tool.promptGuidelines;
   pi.registerTool(tool);
-  try {
-    const { registerGptPromptMode } =
-      await import("@howaboua/pi-codex-conversion/prompt-mode");
-    registerGptPromptMode(pi, (active) => {
-      gpt = active;
-      if (active)
-        tool.promptGuidelines = [
-          'skills: read matching skill before work (tools.skills("list") to discover)',
-        ];
-      else if (ordinaryGuidelines) tool.promptGuidelines = ordinaryGuidelines;
-      else delete tool.promptGuidelines;
-      return [tool];
-    });
-  } catch (error) {
-    if (
-      !(error instanceof Error) ||
-      !("code" in error) ||
-      ![
-        "ERR_MODULE_NOT_FOUND",
-        "MODULE_NOT_FOUND",
-        "ERR_PACKAGE_PATH_NOT_EXPORTED",
-      ].includes(String(error.code)) ||
-      !error.message.includes(CODE_MODE_PACKAGE)
-    )
-      throw error;
-  }
 
   const registration = await registerSkillsInCodeMode(pi, tool);
   pi.on("session_shutdown", () => {
@@ -106,16 +77,17 @@ async function registerSkillsInCodeMode(
     return registerCodeModeExtensionTools(pi, () => [
       adaptToolForCodeMode(tool, {
         kind: "freeform",
-        discovery: "help",
+        discovery: "empty",
         prepareInput: prepareSkillsCodeModeInput,
-        usage: "await tools.skills() // discover skills and calling syntax",
       }),
     ]);
   } catch (error) {
-    if (isMissingCodeModeExtension(error)) return;
+    if (isMissingCodeModeExtension(error)) return undefined;
     if (isOutdatedCodeModeExtension(error)) {
       throw new Error(
-        `Update ${CODE_MODE_PACKAGE} to 3.0.24 or newer to use Better Skills with it`,
+        "Update " +
+          CODE_MODE_PACKAGE +
+          " to 3.0.24 or newer to use Better Skills with it",
         { cause: error }
       );
     }

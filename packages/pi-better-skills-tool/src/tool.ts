@@ -1,22 +1,15 @@
 import { defineTool } from "@earendil-works/pi-coding-agent";
-import { compile, obj, opt, str } from "@earendil-works/pi-schema";
-import type { Static } from "@earendil-works/pi-schema";
+import { compile, obj, opt, type Static, str } from "@earendil-works/pi-schema";
 
-import {
-  defaultSessionSkillsDir,
-  defaultSkillsDir,
-  runSkills,
-} from "./catalog.js";
-import type { LoadedSkill } from "./catalog.js";
+import { type LoadedSkill, runSkills } from "./catalog.js";
 
 const SkillsParameters = obj({
-  command: opt(str({ description: "help, list or read" })),
+  command: opt(str({ description: "list or read" })),
 });
 const checkParameters = compile(SkillsParameters).check;
 type SkillsParameters = Static<typeof SkillsParameters>;
 
 export interface SkillsToolOptions {
-  isGpt?(): boolean;
   globalRoot?: string;
   getLoadedSkills?(): readonly LoadedSkill[];
 }
@@ -31,7 +24,7 @@ export function prepareSkillsCodeModeInput(input: unknown): SkillsParameters {
   )
     return {};
   if (typeof input !== "string")
-    throw new TypeError(
+    throw new Error(
       'Expected a string command or no arguments: tools.skills() for discovery, tools.skills("read <skill>") to read'
     );
   return { command: input };
@@ -52,15 +45,13 @@ export function createSkillsTool(options: SkillsToolOptions = {}) {
     async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
       if (!checkParameters(params))
         throw new Error(
-          "Invalid arguments; call skills with no arguments for help"
+          "Invalid arguments. Call skills({}) to see the catalog and usage."
         );
-      const { output, skillReads } = runSkills(
-        params.command ?? "",
-        options.globalRoot ?? defaultSkillsDir(),
-        defaultSessionSkillsDir(ctx.cwd),
-        options.getLoadedSkills?.() ?? [],
-        options.isGpt?.() ?? false
-      );
+      const { output, skillReads } = runSkills(params.command ?? "", {
+        ...(options.globalRoot ? { globalRoot: options.globalRoot } : {}),
+        projectCwd: ctx.isProjectTrusted() ? ctx.cwd : undefined,
+        loadedSkills: options.getLoadedSkills?.() ?? [],
+      });
       return {
         content: [{ type: "text", text: output }],
         details: { skillReads },
