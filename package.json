@@ -2,7 +2,9 @@
   "name": "pi-packages",
   "private": true,
   "workspaces": [
-    "packages/*"
+    "packages/*",
+    "mcp/*",
+    "mcp/*/*"
   ],
   "type": "module",
   "scripts": {
@@ -13,20 +15,8 @@
     "parity": "node scripts/check-packages-parity.mjs",
     "prepack": "bun run check && bun run build"
   },
-  "dependencies": {
-    "@lazuee/pi-agent-comms": "0.0.1",
-    "@lazuee/pi-agent-desktop": "0.0.1",
-    "@lazuee/pi-ask": "0.0.1",
-    "@lazuee/pi-better-skills-tool": "0.0.1",
-    "@lazuee/pi-cache-hit-predictor": "0.0.1",
-    "@lazuee/pi-github-watch": "0.0.1",
-    "@lazuee/pi-shepherdr": "0.0.1",
-    "@lazuee/pi-suggestions": "0.0.1",
-    "@lazuee/pi-tokens": "0.0.1",
-    "@lazuee/pi-unicode-charts": "0.0.1"
-  },
   "devDependencies": {
-    "@earendil-works/pi-coding-agent": "1.6.0",
+    "@earendil-works/pi-coding-agent": "1.10.0",
     "@lazuee/config": "github:lazuee/config",
     "@lazuee/pi-agent-comms": "file:packages/pi-agent-comms",
     "@lazuee/pi-agent-desktop": "file:packages/pi-agent-desktop",
@@ -41,11 +31,11 @@
     "@types/bun": "latest",
     "@typescript/native-preview": "^7.0.0-dev.20260707.2",
     "eslint-plugin-github": "^6.1.2",
-    "eslint-plugin-sonarjs": "^4.2.2",
+    "eslint-plugin-sonarjs": "^4.2.3",
     "oxfmt": "^0.79.0",
-    "oxlint": "^1.94.0",
+    "oxlint": "^1.98.0",
     "oxlint-plugin-react-doctor": "^0.9.23",
-    "oxlint-tailwindcss": "^1.17.2",
+    "oxlint-tailwindcss": "^1.17.3",
     "typebox": "1.3.27",
     "typescript": "5.9.3",
     "typescript-5": "npm:typescript@5.9.3"
@@ -59,6 +49,7 @@
     ]
   },
   "trustedDependencies": [
-    "@lazuee/config"
+    "@lazuee/config",
+    "protobufjs"
   ]
 }

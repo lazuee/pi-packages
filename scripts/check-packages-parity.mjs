@@ -21,7 +21,8 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
 
 const SCOPE = "@lazuee/";
-const BUNDLE = join("packages", "pi-extensions", "index.ts");
+const BUNDLE_DIR = join("packages", "pi-extensions");
+const BUNDLE = join(BUNDLE_DIR, "index.ts");
 const ORDER = ["pi-agent-comms", "pi-shepherdr"];
 // Packages that exist outside packages/ by design: tooling-only, or not bundled.
 const EXEMPT = new Set(["pi-skill-agent-harness", "config"]);
@@ -167,32 +168,53 @@ try {
   fatal("read manifest", "package.json", error);
 }
 
+// Pins live in the aggregate's own manifest; root devDependencies only links siblings
+// (`file:` specs), so a sibling declared in root `dependencies` as well is a duplicate.
+const bundleManifestPath = join(BUNDLE_DIR, "package.json");
+let bundleManifest;
+try {
+  bundleManifest = JSON.parse(readFileSync(join(root, bundleManifestPath), "utf-8"));
+} catch (error) {
+  fatal("read manifest", bundleManifestPath, error);
+}
+
 const source = stripLiterals(rawSource);
 const imports = bundleImports(rawSource, source);
 const imported = imports.filter(({ specifier }) => specifier.startsWith(SCOPE));
 const isImported = (name) =>
   imported.some(({ specifier }) => specifier === name);
 
-const sections = ["dependencies", "devDependencies"].map((section) => ({
+const sections = [
+  {
+    section: "root package.json devDependencies",
+    manifest: rootManifest,
+    field: "devDependencies",
+  },
+  {
+    section: `${bundleManifestPath} dependencies`,
+    manifest: bundleManifest,
+    field: "dependencies",
+  },
+].map(({ section, manifest, field }) => ({
   section,
+  field,
+  manifest,
   keys: new Set(
-    Object.keys(rootManifest[section] ?? {}).filter((key) =>
-      key.startsWith(SCOPE)
-    )
+    Object.keys(manifest[field] ?? {}).filter((key) => key.startsWith(SCOPE))
   ),
 }));
 
-for (const { section, keys } of sections) {
+for (const { section, field, manifest, keys } of sections) {
   // declared but not imported
   for (const key of keys) {
     if (!expected.has(key) && !EXEMPT.has(key.slice(SCOPE.length))) {
       fail(
-        `root package.json ${section} declares ${key}, which is not a package under packages/`,
+        `${section} declares ${key}, which is not a package under packages/`,
         `drop ${key} from ${section}, or add packages/${key.slice(SCOPE.length)}, import it and declare it`
       );
     } else if (!isImported(key) && !EXEMPT.has(key.slice(SCOPE.length))) {
       fail(
-        `root package.json ${section} declares ${key}, but ${BUNDLE} never imports it`,
+        `${section} declares ${key}, but ${BUNDLE} never imports it`,
         `add \`import ${bindingFor(key)} from "${key}";\` and \`await ${bindingFor(key)}(pi);\` to ${BUNDLE}`
       );
     }
@@ -202,8 +224,8 @@ for (const { section, keys } of sections) {
   for (const name of expected.keys()) {
     if (!keys.has(name)) {
       fail(
-        `${BUNDLE} imports ${name}, but root package.json ${section} does not declare it`,
-        `add "${name}": "<version>" to ${section} in root package.json`
+        `${BUNDLE} imports ${name}, but ${section} does not declare it`,
+        `add "${name}": "<version>" to ${field} in ${section.split(" ")[0] === "root" ? "root package.json" : bundleManifestPath}`
       );
     }
   }
