@@ -8,13 +8,13 @@ import type { HistorySearch } from "./history-search.js";
 import { useHistory } from "./history.js";
 import { normalizeNoteParams, readNotes } from "./note-query.js";
 import { collectNotes } from "./notes.js";
-import type { SavedNotesSession } from "./saved-session.js";
+import { type SavedNotesSession } from "./saved-session.js";
 import {
+  type Identity,
   Snapshot,
   sameOwner,
   savedNotesIdentity,
 } from "./saved-sharing-records.js";
-import type { Identity } from "./saved-sharing-records.js";
 import type { NotesStore } from "./store.js";
 
 const snapshotValidator = compile(Snapshot);
@@ -43,33 +43,14 @@ export function createSharedSessionReader(
     let result: Record<string, unknown>;
     if (access.namespace === "notes") {
       const normalized = normalizeNoteParams(query, native);
-      const isRead = normalized["action"] === "read_file";
-      const notes = isRead ? collectNotes(store, session.branch) : undefined;
-      const replacement =
-        notes?.get(String(normalized["path"]))?.mode === "replace";
-      // Never replace a merged hybrid read with a local-only saved branch.
-      if (
-        !replacement &&
-        (savedNotesIdentity(session).storage === "remote" ||
-          session.branch.some(
-            (entry) =>
-              entry.type === "custom" &&
-              entry.customType === "notes-compaction:cache:v1"
-          ))
-      )
-        return;
-      result = readNotes(
-        notes ?? collectNotes(store, session.branch),
-        normalized,
-        outputAgent
-      );
+      const notes = collectNotes(store, session.branch);
+      result = readNotes(notes, normalized, outputAgent);
     } else
       result = await useHistory(
         session.branch,
         query,
         session.threadId,
         access.search,
-        session.entries,
         signal
       );
     return {
@@ -104,7 +85,7 @@ export function createSharedSessionReader(
       }
       if (saved) {
         if (!sameOwner(savedNotesIdentity(saved), identity))
-          throw new Error("Saved shared notes belong to a different session");
+          throw new Error("Saved notes belong to a different session");
         return resolve(saved, destination, query);
       }
     }
@@ -139,8 +120,8 @@ export function createSharedSessionReader(
       read_only: true,
       captured_at: minuteTimestamp(retained.timestamp),
       warning: detached
-        ? "Read-only notes captured when sharing ended; later changes are not included"
-        : "The latest notes are unavailable; this read-only copy may be outdated",
+        ? "Read-only snapshot from detachment. No later changes."
+        : "Saved notes unavailable. Read-only snapshot may be outdated.",
     };
   }
   return { read, reference };

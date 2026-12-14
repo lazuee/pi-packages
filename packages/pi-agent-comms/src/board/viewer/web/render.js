@@ -11,7 +11,7 @@ import { $, state, run, selectionURL } from "./session.js";
 
 export function createBoardRenderer(loadList, openThread) {
   function renderBoard() {
-    const { detail } = state;
+    const detail = state.detail;
     const channels = [
       { name: "", label: "All activity" },
       ...detail.channels.map((channel) => ({
@@ -32,7 +32,7 @@ export function createBoardRenderer(loadList, openThread) {
         if (channel.posts !== undefined)
           button.append(node("small", "", String(channel.posts)));
         button.onclick = () =>
-          run(async () => {
+          void run(async () => {
             state.channel = channel.name;
             await loadList();
             renderBoard();
@@ -106,7 +106,7 @@ export function createBoardRenderer(loadList, openThread) {
           if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)
             return;
           event.preventDefault();
-          run(() => openThread(thread.id));
+          void run(() => openThread(thread.id));
         };
         return link;
       })
@@ -120,8 +120,8 @@ export function createBoardRenderer(loadList, openThread) {
   }
 
   function renderConversation() {
-    const { conversation } = state;
-    const { summary } = conversation;
+    const conversation = state.conversation;
+    const summary = conversation.summary;
     $("thread-status").replaceChildren(statusLabel(conversation.status));
     $("discussion-mode").hidden = !summary;
     $("full-discussion").checked = state.full;

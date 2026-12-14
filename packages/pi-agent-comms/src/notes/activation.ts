@@ -3,14 +3,17 @@ import type {
   ExtensionContext,
 } from "@earendil-works/pi-coding-agent";
 
-import { TOOL_NAMES } from "./bridge.js";
-import type { NotesBridge } from "./bridge.js";
+import { type NotesBridge, TOOL_NAMES } from "./bridge.js";
 import type { HistorySearch } from "./history-search.js";
 import { indexHistory } from "./history.js";
 import type { NotesLifecycle } from "./lifecycle.js";
 import { sessionRef } from "./notes.js";
-import { loadNotesSettings, modelIsActive, writeSettings } from "./settings.js";
-import type { NotesSettings } from "./settings.js";
+import {
+  loadNotesSettings,
+  modelIsActive,
+  type NotesSettings,
+  writeSettings,
+} from "./settings.js";
 import type { NotesStore } from "./store.js";
 
 export function createNotesActivation(
@@ -18,7 +21,6 @@ export function createNotesActivation(
   store: NotesStore,
   search: HistorySearch,
   lifecycle: NotesLifecycle,
-  settingsPath: string,
   refreshNested: () => void
 ) {
   let settings: NotesSettings;
@@ -76,21 +78,19 @@ export function createNotesActivation(
       ctx.sessionManager.getSessionFile()
     );
     if (!sessionId || (!changed && !update)) return;
-    void indexHistory(
-      ctx.sessionManager.getBranch(),
-      sessionId,
-      search,
-      ctx.sessionManager.getEntries()
-    ).catch((error: unknown) => {
-      if (!search.isEnabled(sessionId)) return;
-      ctx.ui.notify(
-        error instanceof Error ? error.message : String(error),
-        "warning"
-      );
-    });
+    void indexHistory(ctx.sessionManager.getBranch(), sessionId, search).catch(
+      (error: unknown) => {
+        if (!search.isEnabled(sessionId)) return;
+        ctx.ui.notify(
+          error instanceof Error ? error.message : String(error),
+          "warning"
+        );
+      }
+    );
   }
   function applySettings(value: NotesSettings): void {
     settings = value;
+    lifecycle.storage = value.storage;
     lifecycle.normalCompaction = value.normalCompaction;
     lifecycle.newWindowRequests = value.newWindowRequests;
     lifecycle.taskCompletionRollover = value.taskCompletionRollover;
@@ -109,8 +109,7 @@ export function createNotesActivation(
     ready = false;
     unavailable = undefined;
     try {
-      settings = initial ?? loadNotesSettings(ctx);
-      writeSettings(settingsPath, settings);
+      settings = initial ?? loadNotesSettings();
       applySettings(settings);
       lifecycle.bridge = family;
       ready = true;
@@ -122,7 +121,7 @@ export function createNotesActivation(
     }
   }
   function save(value: NotesSettings, ctx: ExtensionContext): void {
-    writeSettings(settingsPath, value);
+    writeSettings(value);
     applySettings(value);
     refreshActivation(ctx);
     refreshHistorySearch(ctx);

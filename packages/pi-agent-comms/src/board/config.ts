@@ -1,41 +1,39 @@
-import { randomUUID } from "node:crypto";
-import {
-  existsSync,
-  mkdirSync,
-  readFileSync,
-  realpathSync,
-  renameSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
-import { dirname, resolve } from "node:path";
+import { resolve } from "node:path";
 
 import { getAgentDir } from "@earendil-works/pi-coding-agent";
+import {
+  normalizeServerUrl,
+  resolveCommsClientConnection,
+} from "@howaboua/agent-comms-core/client-config";
 
-const CONFIG_FILE = "pi-shepherdr.json";
+import {
+  COMMS_SETTINGS_FILE,
+  isSettingsObject as object,
+  readSettingsFile,
+  settingsPath,
+  writeSettingsFile as writeDocument,
+} from "../settings-file.js";
+
 export type BoardScope = "session" | "folder" | "global";
-
-function object(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
+export type BoardMode = "off" | "on" | "server";
+export interface BoardServerConfig {
+  url: string;
+  token?: string;
+  boardId?: string;
 }
 
 function readDocument(path: string): Record<string, unknown> {
-  if (!existsSync(path)) return {};
-  try {
-    const value: unknown = JSON.parse(readFileSync(path, "utf-8"));
-    if (!object(value)) throw new Error("configuration must be an object");
-    if (value["board"] !== undefined && !object(value["board"]))
-      throw new Error("board must be an object");
-    return value;
-  } catch (error) {
-    throw new Error(`Could not read ${path}: ${String(error)}`, {
-      cause: error,
-    });
-  }
+  const value = readSettingsFile(path) ?? {};
+  if (value["board"] !== undefined && !object(value["board"]))
+    throw new Error(`${path}: board must be an object`);
+  return value;
 }
 
-function readEnabled(path: string, scope: "folder" | "global") {
-  const document = readDocument(path);
+function readMode(
+  path: string,
+  scope: "folder" | "global",
+  document = readDocument(path)
+): BoardMode | undefined {
   const board = object(document["board"]) ? document["board"] : {};
   const field = scope === "global" ? "enabledGlobally" : "enabled";
   const wrongField = scope === "global" ? "enabled" : "enabledGlobally";
@@ -44,17 +42,43 @@ function readEnabled(path: string, scope: "folder" | "global") {
   const value = board[field];
   if (value !== undefined && typeof value !== "boolean")
     throw new Error(`${path}: board.${field} must be a boolean`);
-  return value;
+  const mode = board["mode"];
+  if (
+    mode !== undefined &&
+    mode !== "off" &&
+    mode !== "on" &&
+    mode !== "server"
+  )
+    throw new Error(`${path}: board.mode must be off, on or server`);
+  if (mode !== undefined) return mode;
+  return value === undefined ? undefined : value ? "on" : "off";
 }
 
-function boardConfigPaths(folder: string) {
-  // Keep aliases on one write target so atomic saves do not replace symlinks.
-  function configPath(directory: string) {
-    const path = resolve(directory, CONFIG_FILE);
-    return existsSync(path) ? realpathSync(path) : path;
-  }
-  const global = configPath(getAgentDir());
-  const local = configPath(resolve(folder, ".pi"));
+function readServer(
+  path: string,
+  document = readDocument(path)
+): BoardServerConfig | undefined {
+  const board = object(document["board"]) ? document["board"] : {};
+  const server = board["server"];
+  if (server === undefined) return undefined;
+  if (!object(server) || typeof server["url"] !== "string" || !server["url"])
+    throw new Error(`${path}: board.server.url must be a nonempty string`);
+  const token = server["token"];
+  if (token !== undefined && typeof token !== "string")
+    throw new Error(`${path}: board.server.token must be a string`);
+  const boardId = server["boardId"];
+  if (boardId !== undefined && typeof boardId !== "string")
+    throw new Error(`${path}: board.server.boardId must be a string`);
+  return {
+    url: normalizeServerUrl(server["url"]),
+    ...(token ? { token } : {}),
+    ...(boardId ? { boardId } : {}),
+  };
+}
+
+function boardConfigPaths(folder: string, filename = COMMS_SETTINGS_FILE) {
+  const global = settingsPath(getAgentDir(), filename);
+  const local = settingsPath(resolve(folder, ".pi"), filename);
   return {
     global,
     // The global config is never also a folder config.
@@ -62,54 +86,68 @@ function boardConfigPaths(folder: string) {
   };
 }
 
-export function readBoardConfig(folder: string, defaultEnabled = false) {
+export function readBoardConfig(folder: string) {
   const paths = boardConfigPaths(folder);
-  const global = readEnabled(paths.global, "global");
+  const globalDoc = readDocument(paths.global);
+  const globalMode = readMode(paths.global, "global", globalDoc);
+  const folderDoc = paths.folder ? readDocument(paths.folder) : undefined;
+  const folderMode =
+    paths.folder && folderDoc
+      ? readMode(paths.folder, "folder", folderDoc)
+      : undefined;
   return {
     paths,
-    folder: paths.folder ? readEnabled(paths.folder, "folder") : undefined,
-    global: global ?? defaultEnabled,
+    folder: folderMode === undefined ? undefined : folderMode !== "off",
+    folderMode,
+    global: (globalMode ?? "off") !== "off",
+    globalMode: globalMode ?? "off",
+    server:
+      (paths.folder && folderDoc
+        ? readServer(paths.folder, folderDoc)
+        : undefined) ?? readServer(paths.global, globalDoc),
   };
 }
 
-export function writeBoardConfig(
+export function resolvePiBoardServer(
+  folder: string
+): BoardServerConfig | undefined {
+  const configured = readBoardConfig(folder).server;
+  if (configured) return configured;
+  const client = resolveCommsClientConnection();
+  if (!client) return undefined;
+  return {
+    url: client.url,
+    ...(client.token ? { token: client.token } : {}),
+    ...(client.boardId ? { boardId: client.boardId } : {}),
+  };
+}
+
+export function writeBoardModeConfig(
   folder: string,
   scope: "folder" | "global",
-  enabled: boolean
+  mode: BoardMode
 ) {
   const path = boardConfigPaths(folder)[scope];
   if (!path)
     throw new Error(
       "This folder's config is the global config; use a session override instead"
     );
-  readEnabled(path, scope);
+  readMode(path, scope);
   const document = readDocument(path);
   const board = object(document["board"]) ? { ...document["board"] } : {};
   const field = scope === "global" ? "enabledGlobally" : "enabled";
-  board[field] = enabled;
+  board[field] = mode !== "off";
+  board["mode"] = mode;
   document["board"] = board;
   writeDocument(path, document);
 }
 
-function writeDocument(path: string, document: Record<string, unknown>) {
-  mkdirSync(dirname(path), { recursive: true });
-  const temporary = `${path}.${randomUUID()}.tmp`;
-  try {
-    writeFileSync(temporary, `${JSON.stringify(document, null, 2)}\n`, {
-      mode: 0o600,
-    });
-    renameSync(temporary, path);
-  } finally {
-    rmSync(temporary, { force: true });
-  }
-}
-
 export type BoardSummarySelection = "luna" | "custom";
-export interface BoardSummaryModel {
+export type BoardSummaryModel = {
   provider: string;
   model: string;
   reasoning: "off" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max";
-}
+};
 
 const LUNA_SUMMARY_MODEL: BoardSummaryModel = {
   provider: "openai-codex",
@@ -121,14 +159,12 @@ export function readBoardSummaryConfig(folder: string) {
   const path = boardConfigPaths(folder).global;
   const document = readDocument(path);
   const board = object(document["board"]) ? document["board"] : {};
-  const { summary } = board;
+  const summary = board["summary"];
   if (summary !== undefined && !object(summary))
     throw new Error(`${path}: board.summary must be an object`);
   const automatic = summary?.["automatic"] ?? false;
   if (typeof automatic !== "boolean")
-    throw new TypeError(
-      `${path}: board.summary.automatic must be true or false`
-    );
+    throw new Error(`${path}: board.summary.automatic must be true or false`);
   const selection = summary?.["selection"] ?? "luna";
   if (selection !== "luna" && selection !== "custom")
     throw new Error(`${path}: board.summary.selection must be luna or custom`);

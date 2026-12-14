@@ -5,25 +5,28 @@ import type {
 
 import type { CommsFeature } from "../guidance.js";
 import type { OpenSettings } from "../settings-navigation.js";
+import { resolvePiBoardServer } from "./config.js";
 import { binding } from "./identity.js";
+import { BoardRuntime } from "./runtime/coordinator.js";
 import { acquireBoard } from "./runtime/index.js";
+import { openBoardSettings } from "./settings/panel.js";
 
 export async function createBoardFeature(
   pi: ExtensionAPI,
   openSettings?: OpenSettings
 ): Promise<CommsFeature> {
-  const board = await acquireBoard(pi);
+  const board = await acquireBoard(pi, () => new BoardRuntime(pi));
   const open = async (ctx: ExtensionContext) => {
-    const { openBoardSettings } = await import("./settings/panel.js");
     return openBoardSettings(pi, ctx, board, Boolean(openSettings));
   };
   pi.registerCommand("board", {
-    description: `${openSettings ? "Board settings" : "Board viewer; settings"}; status, on|off [session|folder|global]`,
+    description:
+      "Board settings, viewer, status, off|on|server [session|folder|global]",
     getArgumentCompletions(prefix) {
-      const commands = ["settings", "status", "on", "off"];
+      const commands = ["settings", "viewer", "status", "off", "on", "server"];
       const scopes = ["session", "folder", "global"];
       const options = prefix.includes(" ")
-        ? ["on", "off"].flatMap((command) =>
+        ? ["off", "on", "server"].flatMap((command) =>
             scopes.map((scope) => `${command} ${scope}`)
           )
         : commands;
@@ -41,12 +44,12 @@ export async function createBoardFeature(
         .trim()
         .split(/\s+/);
       if (
-        (command === "on" || command === "off") &&
+        (command === "off" || command === "on" || command === "server") &&
         (scope === "session" || scope === "folder" || scope === "global") &&
         !extra.length
       ) {
         try {
-          await board.setSetting(ctx, scope, command === "on");
+          await board.setMode(ctx, scope, command);
           ctx.ui.notify(board.status(ctx), "info");
         } catch (error) {
           ctx.ui.notify(
@@ -60,11 +63,28 @@ export async function createBoardFeature(
         ctx.ui.notify(board.status(ctx), "info");
         return;
       }
-      if (command) {
+      if (command && args.trim() !== "viewer") {
         ctx.ui.notify(
-          "Use /board, /board settings, /board status or /board on|off [session|folder|global]",
+          "Use /board settings, /board viewer, /board status or /board off|on|server [session|folder|global]",
           "warning"
         );
+        return;
+      }
+      if (board.mode(ctx) === "server") {
+        const server = resolvePiBoardServer(ctx.sessionManager.getCwd());
+        if (!server) {
+          ctx.ui.notify(
+            "Comms server is not configured. Run `agent-comms setup`.",
+            "warning"
+          );
+          return;
+        }
+        const fragment = new URLSearchParams();
+        if (server.token) fragment.set("view", server.token);
+        if (server.boardId) fragment.set("board", server.boardId);
+        const hash = fragment.toString();
+        const { openBoardUrl } = await import("./viewer/index.js");
+        await openBoardUrl(pi, ctx, `${server.url}/${hash ? `#${hash}` : ""}`);
         return;
       }
       const { openBoardViewer } = await import("./viewer/index.js");
@@ -86,7 +106,6 @@ export async function createBoardFeature(
   });
   return {
     enabled: (ctx) => board.enabled(ctx),
-    gptPromptMode: () => board.gptPromptMode,
     openSettings: open,
   };
 }

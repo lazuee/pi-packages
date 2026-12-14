@@ -1,6 +1,9 @@
 import { statSync } from "node:fs";
-import { DatabaseSync } from "node:sqlite";
-import type { SQLInputValue, SQLOutputValue } from "node:sqlite";
+import {
+  DatabaseSync,
+  type SQLInputValue,
+  type SQLOutputValue,
+} from "node:sqlite";
 
 import { caseFold } from "unicode-case-folding";
 
@@ -20,17 +23,17 @@ type Row = Record<string, SQLOutputValue>;
 function text(row: Row, key: string): string {
   const value = row[key];
   if (typeof value !== "string")
-    throw new TypeError(`Invalid board archive field: ${key}`);
+    throw new Error(`Invalid board archive field: ${key}`);
   return value;
 }
 function count(row: Row, key: string): number {
   const value = row[key];
   if (typeof value !== "number" || !Number.isSafeInteger(value))
-    throw new TypeError(`Invalid board archive count: ${key}`);
+    throw new Error(`Invalid board archive count: ${key}`);
   return value;
 }
 function timestamp(row: Row, key: string): string {
-  return `${new Date(text(row, key)).toISOString().slice(0, 16)}Z`;
+  return new Date(text(row, key)).toISOString().slice(0, 16) + "Z";
 }
 function nullableTimestamp(row: Row, key: string): string | null {
   return row[key] === null ? null : timestamp(row, key);
@@ -94,13 +97,13 @@ export class Archive {
   }
   private summary(id: string, threadId: string): DiscussionSummary | null {
     if (!this.hasTable("thread_summaries")) return null;
-    const [row] = this.all(
+    const row = this.all(
       `SELECT s.*, EXISTS(SELECT 1 FROM posts p WHERE p.board_id=s.board_id AND p.root=s.thread_id
 			AND p.seq>(SELECT seq FROM posts covered WHERE covered.board_id=s.board_id AND covered.id=s.through_message_id)) AS has_newer_posts
 			FROM thread_summaries s WHERE s.board_id=? AND s.thread_id=?`,
       id,
       threadId
-    );
+    )[0];
     return row
       ? {
           text: text(row, "text"),
@@ -270,11 +273,11 @@ export class Archive {
 
   thread(id: string, threadId: string, params: URLSearchParams): ThreadDetail {
     this.board(id);
-    const [root] = this.all(
+    const root = this.all(
       "SELECT id,channel,author,created_at,text FROM posts WHERE board_id=? AND id=? AND root=id",
       id,
       threadId
-    );
+    )[0];
     if (!root) throw new Error("Thread not found in this board");
     const summary = this.summary(id, threadId);
     const status = this.status(id, threadId);

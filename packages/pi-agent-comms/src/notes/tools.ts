@@ -61,9 +61,7 @@ export function createTools(
 ) {
   const assertActive = () => {
     if (!lifecycle.active)
-      throw new Error(
-        "Notes tools are inactive. Ask the user to check /notes."
-      );
+      throw new Error("Notes inactive. Ask the user to check /notes.");
   };
   const queries = createQueryExecutor(pi, store, lifecycle, search);
   const requestContext = async (
@@ -72,7 +70,7 @@ export function createTools(
     signal: AbortSignal | undefined,
     ctx: ExtensionContext,
     parentCallId?: string
-  ) => {
+  ): Promise<AgentToolResult<unknown>> => {
     assertActive();
     if (signal?.aborted) throw new Error("Rollover cancelled");
     const { role, resume = true } = prepareNewContextArguments(input);
@@ -86,19 +84,19 @@ export function createTools(
       resume,
       parentCallId
     );
-    if (started && resume) ctx.abort();
+    if (!started)
+      throw new Error(
+        "Not queued: checkpoint or rollover pending. Save notes and finish your reply."
+      );
+    if (resume) ctx.abort();
     return {
       ...result({
-        started,
-        message: started
-          ? resume
-            ? lifecycle.newWindowRequests === "pi-limits"
-              ? "Window request queued"
-              : "New window queued"
-            : "Window request queued without continuation. Finish your reply"
-          : "Checkpoint or rollover is already pending. Save notes and finish your response",
+        started: true,
+        message: resume
+          ? "Rollover queued"
+          : "Rollover queued without continuation. Finish your reply.",
       }),
-      ...(started && resume ? { terminate: true } : {}),
+      ...(resume ? { terminate: true } : {}),
     };
   };
   const tools: ToolDefinition[] = [
@@ -117,7 +115,7 @@ export function createTools(
     {
       name: "history",
       label: "history",
-      description: "Search past chat",
+      description: "Search or read past conversation. {}→actions+args",
       parameters: HISTORY_SCHEMA,
       prepareArguments(args) {
         return prepareHistoryArguments(args);

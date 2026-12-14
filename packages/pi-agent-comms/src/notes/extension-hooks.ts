@@ -2,20 +2,14 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
 import type { NotesActivation } from "./activation.js";
 import type { NotesOwner } from "./bridge.js";
-import { NESTED_NOTE_OUTCOME } from "./fresh-notes.js";
-import type { NestedNoteOutcome } from "./fresh-notes.js";
+import { NESTED_NOTE_OUTCOME, type NestedNoteOutcome } from "./fresh-notes.js";
 import { registerNotesCompactionIntegration } from "./integrations.js";
 import type { NotesLifecycle } from "./lifecycle.js";
 import type { registerNoteSaveMarkers } from "./note-save-marker.js";
-import { isNoteWrite } from "./query-input.js";
-import {
-  projectTreeCheckpointBranch,
-  projectTreeCheckpointMessages,
-} from "./tree-checkpoint.js";
-import { projectTreeHandoffReads } from "./tree-handoff-read.js";
+import { isNoteSave } from "./query-input.js";
 import type { WindowCheckpoints } from "./window-checkpoint.js";
 
-export async function registerNotesHooks(
+export function registerNotesHooks(
   pi: ExtensionAPI,
   activation: NotesActivation,
   lifecycle: NotesLifecycle,
@@ -52,8 +46,7 @@ export async function registerNotesHooks(
       !lifecycle.windows.current
     )
       return;
-    const input = event.args as { action?: unknown } | undefined;
-    if (!isNoteWrite(input)) return;
+    if (!isNoteSave(event.args)) return;
     const write = {
       runId: lifecycle.runId,
       windowId: lifecycle.windows.current.currentWindowId,
@@ -132,8 +125,7 @@ export async function registerNotesHooks(
         pi.getActiveTools().includes("new_context")
         ? lifecycle.taskBoundaryReminder
         : 0,
-      !lifecycle.fresh(ctx, lifecycle.runId),
-      lifecycle.gptPromptMode()
+      !lifecycle.fresh(ctx, lifecycle.runId)
     );
     return reminder || checkpoint
       ? {
@@ -151,26 +143,15 @@ export async function registerNotesHooks(
       if (lifecycle.active)
         markers.bookmark(ctx, lifecycle.windows.current?.currentWindowId);
       const branch = ctx.sessionManager.getBranch();
-      const projected = projectTreeCheckpointBranch(
-        branch,
-        ctx.sessionManager.getEntries()
-      );
       return {
-        messages: owner.projectMessages(
-          projectTreeHandoffReads(
-            projectTreeCheckpointMessages(branch, projected, event.messages) ??
-              event.messages,
-            projected
-          ),
-          projected
-        ),
+        messages: owner.projectMessages(event.messages, branch),
       };
     } catch (error) {
       ctx.abort();
       throw error;
     }
   });
-  const prepareProviderWindow = await registerNotesCompactionIntegration(
+  const prepareContextWindow = registerNotesCompactionIntegration(
     pi,
     activation,
     lifecycle,
@@ -178,7 +159,7 @@ export async function registerNotesHooks(
   );
   lifecycle.prepareWindow = async (ctx) => {
     activation.refreshHistorySearch(ctx, true);
-    await prepareProviderWindow?.(ctx);
+    await prepareContextWindow(ctx);
   };
   pi.on("session_compact_failed", async (event, ctx) => {
     if (lifecycle.active) await lifecycle.compactFailed(event, ctx);

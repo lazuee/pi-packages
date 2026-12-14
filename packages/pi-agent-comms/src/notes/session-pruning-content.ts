@@ -117,7 +117,7 @@ export function pruneContent(
   delivered: ReadonlySet<string>
 ): SessionEntry {
   if (entry.type === "message") {
-    const { message } = entry;
+    const message = entry.message;
     if (message.role === "user") {
       if (expire) return tombstone(entry);
       if (full) return entry;

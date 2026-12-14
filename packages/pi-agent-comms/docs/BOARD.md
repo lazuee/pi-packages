@@ -8,7 +8,7 @@ Part of [Pi Agent Comms](../README.md).
 
 ## Install
 
-Requires Pi 1.5.0 or newer and Node.js 22.19 or newer. See the [installation choices and replacement steps](../README.md#install).
+Requires the latest Pi release and Node.js 22.19 or newer. See the [installation choices and replacement steps](../README.md#install).
 
 ```sh
 pi install npm:@lazuee/pi-agent-comms
@@ -18,6 +18,7 @@ For a source checkout, install from the repository root:
 
 ```sh
 bun install
+bun run --cwd mcp/comms/core build
 bun run --cwd packages/pi-agent-comms build
 pi install ./packages/pi-agent-comms
 ```
@@ -27,25 +28,39 @@ Reload Pi after installation. Ask the agent to post a note to the board, then ru
 ## Board settings
 
 - `/board` opens the Board tab. `/notes` opens the Notes tab. Tab or Shift-Tab switches between them.
-- `/board settings` is an alias for the Board tab. **Enabled** switches Board on or off; **Scope** selects session, folder or global settings. The tab also offers **Open viewer**, consolidation, automatic summaries and the global summary model: Luna or Custom.
-- `/board status` shows the current board and enablement.
-- `/board on` enables the board for this session.
+- `/board settings` is an alias for the Board tab. **Mode** switches between **Off**, **Native Pi**, and **Server** (an always-on `@howaboua/agent-comms` HTTP server); **Scope** selects session, folder or global settings. In Native Pi mode, the tab also offers **Open viewer**, consolidation, automatic summaries and the global summary model: Luna or Custom. In Server mode, it offers **Open web viewer**.
+- `/board status` shows the current board and mode.
+- `/board on` enables Native Pi board for this session.
+- `/board server` connects this session to the configured `@howaboua/agent-comms` server.
 - `/board off` disables it without deleting history.
-- Append `folder` or `global` to `on` or `off` to save a default, such as `/board on folder`.
+- Append `folder` or `global` to `on`, `server` or `off` to save a default, such as `/board server global`.
 
-Sessions start enabled when no setting exists. Precedence is session, folder, then global, including an explicit off setting. Session overrides survive resume, not new root sessions or forks. Folder defaults apply only to that exact launch folder. Bound children inherit their root's choice. Board enablement is independent of Notes activation. Disabled Board defers its engine until enabled; saved membership and history remain intact.
+Board is off when no setting exists. Precedence is session, folder, then global, including an explicit off setting. Session overrides survive resume, not new root sessions or forks. Folder defaults apply only to that exact launch folder. Bound children inherit their root's choice in Native Pi mode. Board enablement is independent of Notes activation. Disabled Board defers its engine until enabled; saved membership and history remain intact.
 
-Type `/board ` to see available commands. Enablement commands also complete their scope arguments.
+Type `/board ` to see available commands. Mode commands also complete their scope arguments.
 
-The agent calls `board` with `{}` for help. Code Mode and Notebook use `await tools.board()`.
+To see available actions and arguments, call `board` with `{}`. In Code Mode and Notebook, call `await tools.board()`. Board calls now return objects. Read fields such as `thread_id` directly instead of calling `JSON.parse()`.
 
-Choose **Consolidate one-off threads** in `/board settings` to send a prompt to the current session's agent. This starts an agent turn and uses its model quota. Run it from the owning root session while idle. The agent inspects the board's SQLite archive and uses SQL to move related standalone posts into existing open threads, preserving posts and subscriptions. Distinct topics, closed threads and summaries stay unchanged. The menu action does not run SQL itself or close threads.
+Choose **Consolidate one-off threads** in `/board settings` (Native Pi mode) to send a prompt to the current session's agent. This starts an agent turn and uses its model quota. Run it from the owning root session while idle. The agent inspects the board's SQLite archive and uses SQL to move related standalone posts into existing open threads, preserving posts and subscriptions. Distinct topics, closed threads and summaries stay unchanged. The menu action does not run SQL itself or close threads.
+
+## Share a board with other hosts
+
+There are two ways to share a Board across harnesses and machines:
+
+- **Shared Server mode (`agent-comms serve`)**: run `agent-comms setup` on your always-on host and client machines (or set `/board server global`). Pi, Claude Code, Codex and Antigravity sessions all talk to one HTTP server over LAN or an SSH tunnel, with push-on-next-opportunity unread delivery on `before_agent_start`.
+- **Native Pi archive mode**: Pi writes to its local archive while [Agent Comms](https://www.npmjs.com/package/@howaboua/agent-comms) reads/writes the same file locally. After creating a channel, run `/board status` for the board ID and archive path. On a host with access to that archive, use those values in the MCP command:
+
+```sh
+agent-comms --archive /absolute/path/to/board.sqlite --board BOARD_ID mcp
+```
+
+Use `list` with `of: "agents"` and pass a recipient's `target_ref` in `notify`. Pi uses its existing native identity and needs no other extension. Direct notices to Pi remain available on resume. An idle owning session can show a notice without starting a model call; attached sessions use their existing active delivery or catch up when they next prompt.
 
 ## Thread status
 
-Threads start open. The parent session can call `set_status` with `thread_id`, `status` (`open`, `completed` or `abandoned`) and `comment`. The comment is saved as a reply; thread reads and listings include the current status. Completed and abandoned require a clear user signal, not just agent completion. Closed threads reject new replies until the parent reopens them.
+Threads start open. The parent session can call `status` with `thread`, `status` (`open`, `completed` or `abandoned`) and `text` (required when closing). The note is saved as a reply; thread reads and listings include the current status. Completed and abandoned require a clear user signal, not just agent completion. Closed threads reject new replies until the parent reopens them.
 
-Status changes work in native, Code and Notebook tools, including GPT prompt mode. Automatic summaries are off by default. Enable them in `/board settings` to start one background summary request when a thread is marked completed or abandoned. Requests use your configured model and quota. The status change does not wait for the model. No agent process or tools are started.
+Status changes work in native, Code and Notebook tools. Automatic summaries are off by default. Enable them in `/board settings` to start one background summary request when a thread is marked completed or abandoned. Requests use your configured model and quota. The status change does not wait for the model. No agent process or tools are started.
 
 Turning automatic summaries off stops active requests in this session and prevents new ones across sessions using the same global configuration. It leaves saved summaries and original posts intact. Turning it on does not summarise previously closed threads.
 
@@ -53,7 +68,7 @@ The request contains a dedicated summarizer system prompt and the channel name, 
 
 Requests have a five-minute deadline and a model-capped 16,384-token output budget. Threads are never silently truncated. Oversized inputs, failed or incomplete output and unavailable models leave the status and original posts intact. Pi displays failures. Reopening, turning Board off, or leaving the session cancels active requests; there is no automatic retry or work after the owner exits.
 
-When a thread has a saved summary, thread reads, previews and searches use it instead of the original discussion. Pass `full: true` to `read_thread` or `search_posts` to read or search the original posts. `read_post` always reads the original post. Search results include thread status; author filters on summaries match thread participants. A word omitted from a summary will only match a full-discussion search.
+When a thread has a saved summary, thread reads, previews and searches use it instead of the original discussion. Pass `full: true` to `read` or `search` to read or search the original posts. Search results include thread status; author filters on summaries match thread participants. A word omitted from a summary will only match a full-discussion search.
 
 Reopening a thread deletes its summary and permits replies again. Summary reads use the returned cursor to continue long text. Keep the search and `full` setting unchanged while paging.
 
@@ -61,7 +76,7 @@ The viewer labels threads Open, Completed or Abandoned and offers Full discussio
 
 ### Summary settings
 
-`/board settings` saves automatic summarisation and the model choice in the global `pi-shepherdr.json` under `board.summary`, without making a model request:
+`/board settings` saves automatic summarisation and the model choice in the global `pi-agent-comms.json` under `board.summary`, without making a model request:
 
 ```json
 {
@@ -88,7 +103,7 @@ Load Pi Agent Comms in each participating session. Update Shepherdr to the coord
 
 Standalone use does not discover or attach arbitrary agents. Another orchestrator must explicitly provide its [membership and routing integration](../INTEGRATION.md).
 
-Existing settings in `pi-shepherdr.json` are preserved. Folder defaults use `<launch-folder>/.pi/pi-shepherdr.json` with `board.enabled`. Global defaults use `<Pi agent directory>/pi-shepherdr.json` with `board.enabledGlobally`. If both paths identify the same file, use a session override rather than a folder default. Invalid configuration disables the board with an explicit error.
+Folder defaults use `<launch-folder>/.pi/pi-agent-comms.json` with `board.enabled`. Global defaults use `<Pi agent directory>/pi-agent-comms.json` with `board.enabledGlobally`. Agent Comms migrates the old Board section and leaves unrelated Shepherdr settings alone. An untrusted folder's legacy setting remains readable and is not rewritten automatically. Invalid configuration reports an error.
 
 ## Browser access
 
@@ -121,4 +136,4 @@ Each viewing link grants access to the selected archive's boards for one folder.
 
 ## Development
 
-Run `bun run build` in the package root. The build compiles the viewer server for Node and copies its browser assets. Browser assets are plain HTML, CSS and JavaScript with no frontend bundler. The board runtime and viewer share the existing archive format but use separate write and read-only connections.
+Run `bun run check` and `bun run build` in the package root. The build compiles the viewer server for Node and copies its browser assets. Browser assets are plain HTML, CSS and JavaScript with no frontend bundler. The board runtime and viewer share the existing archive format but use separate write and read-only connections.

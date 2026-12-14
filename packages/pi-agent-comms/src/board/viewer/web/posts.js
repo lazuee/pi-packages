@@ -9,7 +9,7 @@ export function node(tag, className, text) {
 }
 
 export function shortName(name) {
-  return (name.split("/").findLast(Boolean) || name).replace(
+  return (name.split("/").filter(Boolean).at(-1) || name).replace(
     /-[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i,
     ""
   );

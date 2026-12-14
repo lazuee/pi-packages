@@ -33,7 +33,7 @@ export function registerNoteSaveMarkers(
     cached = undefined;
   });
   pi.registerEntryRenderer(NOTE_SAVE_MARKER, (entry, _options, theme) => {
-    if (!enabled()) return;
+    if (!enabled()) return undefined;
     const content = theme.fg("success", "✓ Notes saved");
     return new (class extends Text {
       override render(width: number): readonly string[] {
@@ -109,7 +109,7 @@ export function registerNoteSaveMarkers(
         (entry) =>
           entry.type === "custom" && entry.customType === NOTE_SAVE_MARKER
       );
-      if (marker === -1) return;
+      if (marker < 0) return;
       const promptIndex = branch.findIndex(
         (entry, index) =>
           index > marker &&

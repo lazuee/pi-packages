@@ -2,7 +2,7 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
 import type { BoardRuntime } from "./coordinator.js";
 
-export { type BoardRuntime } from "./coordinator.js";
+export type { BoardRuntime };
 
 const CLAIM = "@howaboua/pi-agent-board.owner/v1";
 const AVAILABLE = "@howaboua/pi-agent-board.available/v1";
@@ -33,7 +33,10 @@ export function discoverBoard(
 }
 
 /** Only an explicitly loaded Board extension claims the owner; its engine stays lazy. */
-export async function acquireBoard(pi: ExtensionAPI): Promise<BoardRuntime> {
+export async function acquireBoard(
+  pi: ExtensionAPI,
+  create?: () => BoardRuntime
+): Promise<BoardRuntime> {
   let claim: OwnerClaim | undefined;
   pi.events.emit(CLAIM, {
     accept(value: OwnerClaim) {
@@ -41,10 +44,9 @@ export async function acquireBoard(pi: ExtensionAPI): Promise<BoardRuntime> {
     },
   });
   if (!claim) {
+    if (!create) throw new Error("Agent Comms Board is not loaded");
     const created: OwnerClaim = {
-      runtime: import("./coordinator.js").then(
-        ({ BoardRuntime }) => new BoardRuntime(pi)
-      ),
+      runtime: Promise.resolve().then(create),
     };
     claim = created;
     const stop = pi.events.on(CLAIM, (value) => {

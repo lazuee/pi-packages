@@ -1,4 +1,4 @@
-export const $ = (id) => document.querySelector(`#${id}`);
+export const $ = (id) => document.getElementById(id);
 export const fragment = new URLSearchParams(location.hash.slice(1));
 export const token = fragment.get("view");
 export const state = {

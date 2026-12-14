@@ -1,10 +1,11 @@
 import type { ToolCall, ToolResultMessage } from "@earendil-works/pi-ai";
-import { buildSessionProjection } from "@earendil-works/pi-coding-agent";
-import type { SessionEntry } from "@earendil-works/pi-coding-agent";
+import {
+  buildSessionProjection,
+  type SessionEntry,
+} from "@earendil-works/pi-coding-agent";
 
-import { NOTE_RECEIPT, noteReceipt } from "./notes.js";
-import type { NoteReceipt } from "./notes.js";
-import { isNoteWrite } from "./query-input.js";
+import { NOTE_RECEIPT, type NoteReceipt, noteReceipt } from "./notes.js";
+import { isNoteSave } from "./query-input.js";
 
 export const NESTED_NOTE_OUTCOME = "notes-compaction:nested-write:v1";
 export type NestedNoteOutcome = {
@@ -75,7 +76,7 @@ export function hasPrecedingNoteWrite(
           (block) => block.type === "toolCall" && block.id === parentCallId
         )
     );
-    if (issuingCall === -1) return false;
+    if (issuingCall < 0) return false;
     const parents = new Set([parentCallId]);
     const initial = messages.find(
       (message) =>
@@ -112,7 +113,7 @@ export function hasPrecedingNoteWrite(
         (block) => block.type === "toolCall" && block.id === issuingCallId
       )
   );
-  if (request === -1) return false;
+  if (request < 0) return false;
   const groups = messages
     .slice(0, request + 1)
     .flatMap((message) =>
@@ -182,11 +183,12 @@ function noteEvidence(
       Boolean(
         receipt &&
         receipt.origin !== "routed" &&
+        receipt.revision.mode !== "delete" &&
         receipt.windowId === windowId &&
         (!runId || receipt.runId === runId)
       )
     );
-  const { messages } = buildSessionProjection(run);
+  const messages = buildSessionProjection(run).messages;
   return { messages, receipts, outcomes: noteOutcomes(run, windowId, runId) };
 }
 
@@ -238,6 +240,7 @@ export function lastSavedGroup(
       if (
         receipt &&
         receipt.origin !== "routed" &&
+        receipt.revision.mode !== "delete" &&
         receipt.windowId === windowId &&
         receipt.runId === runId
       )
@@ -268,7 +271,7 @@ function completedWrites(
 ): boolean {
   if (!receipts.length) return false;
   const writes = calls.filter(
-    (call) => call.name === "notes" && isNoteWrite(call.arguments)
+    (call) => call.name === "notes" && isNoteSave(call.arguments)
   );
   let completedWrite = false;
   for (const call of writes) {
@@ -313,12 +316,12 @@ function completedWrites(
             codeCell(item)?.status !== "yielded"
         )
       : undefined;
-    const parents = new Set([
-      ...allResults
+    const parents = new Set(
+      allResults
         .filter((item) => cell && codeCell(item)?.id === cell.id)
-        .map((item) => item.toolCallId),
-      result.toolCallId,
-    ]);
+        .map((item) => item.toolCallId)
+    );
+    parents.add(result.toolCallId);
     const completed = outcomes.filter((item) => parents.has(item.parentCallId));
     const local = completed.filter((item) => item.origin !== "routed");
     if (local.length) {
@@ -334,37 +337,14 @@ function completedWrites(
         return false;
       completedWrite = true;
     }
-    // Older saved PCC runs used a note-specific completion field. Read it,
-    // but new executions rely on Notes-owned outcomes and public Pi events.
-    const legacy =
-      result.details &&
-      typeof result.details === "object" &&
-      "contextNotesSaved" in result.details
-        ? result.details["contextNotesSaved"]
-        : undefined;
-    if (!completed.length && legacy !== undefined) {
-      if (
-        legacy === false ||
-        result.isError ||
-        (cell &&
-          (!terminal ||
-            codeCell(terminal)?.status !== "result" ||
-            codeCell(terminal)?.failed))
-      )
-        return false;
-      if (legacy === true) completedWrite = true;
-    }
     const nested = result.nestedCalls;
     const noteCalls =
       nested?.calls.filter((call) => call.name === "notes") ?? [];
-    const uncovered =
-      legacy === true && !completed.length
-        ? []
-        : noteCalls.filter(
-            (call) => !outcomes.some((item) => item.callId === call.id)
-          );
+    const uncovered = noteCalls.filter(
+      (call) => !outcomes.some((item) => item.callId === call.id)
+    );
     const untrackedWrites = uncovered.filter(
-      (call) => !call.arguments || isNoteWrite(call.arguments)
+      (call) => !call.arguments || isNoteSave(call.arguments)
     );
     // Pi also marks argument omission as incomplete. Notes' start/end ledger
     // proves write completion even when that bounded record loses arguments or calls.
@@ -374,12 +354,11 @@ function completedWrites(
       untrackedWrites.some((call) => call.status !== "ok") ||
       (nested?.complete === false &&
         (noteCalls.length > 0 || completed.length > 0) &&
-        !(legacy === true && !completed.length) &&
         (!tracked || untrackedWrites.length > 0))
     )
       return false;
     const nestedWrites = untrackedWrites.filter((call) =>
-      isNoteWrite(call.arguments)
+      isNoteSave(call.arguments)
     );
     if (
       nestedWrites.some((call) => call.status !== "ok") ||
@@ -394,7 +373,7 @@ function completedWrites(
 function codeCell(
   result: ToolResultMessage
 ): { id: string; status: unknown; failed: boolean } | undefined {
-  const { details } = result;
+  const details = result.details;
   if (
     !details ||
     typeof details !== "object" ||

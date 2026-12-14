@@ -93,7 +93,7 @@ export class RolloverRequests {
       this.clear();
   }
   settled(ctx: ExtensionContext, aborted = false): Promise<void> | undefined {
-    const { rollover } = this;
+    const rollover = this.rollover;
     if (rollover?.phase === "scheduled" && !rollover.triggerTurn && aborted) {
       this.clear();
       return;
@@ -189,7 +189,7 @@ export class RolloverRequests {
                     {
                       customType: "notes-compaction:continuation",
                       content:
-                        "Not enough history to compact. Continue here; wait for more conversation before calling new_context again.",
+                        "Not enough history to compact. Continue here. Retry new_context after more conversation.",
                       display: true,
                     },
                     { triggerTurn: true }

@@ -5,18 +5,17 @@ import {
   num,
   obj,
   opt,
+  type Static,
   str,
   union,
   unknown,
 } from "@earendil-works/pi-schema";
-import type { Static } from "@earendil-works/pi-schema";
 
 import {
   CONTEXT_AGENT_PATTERN,
   canonicalAgentName,
   canonicalContextIdentity,
   contextStorageAgentName,
-  pinnedContextIdentity,
 } from "./agent-identity.js";
 import type { SavedNotesSession } from "./saved-session.js";
 
@@ -28,7 +27,7 @@ export const Identity = obj(
     threadId: str(),
     agentName: Agent,
     storageAgentName: opt(Agent),
-    storage: opt(union([lit("session"), lit("remote")])),
+    storage: opt(lit("session")),
     routing: opt(unknown()),
   },
   { open: true }
@@ -152,13 +151,12 @@ export function savedNotesIdentity(
     found = entry.data;
   }
   return canonicalContextIdentity(
-    found ??
-      pinnedContextIdentity(session.threadId, session.entries) ?? {
-        protocol: 1,
-        threadId: session.threadId,
-        sessionId: session.threadId,
-        agentName: canonicalAgentName(session.threadId),
-      }
+    found ?? {
+      protocol: 1,
+      threadId: session.threadId,
+      sessionId: session.threadId,
+      agentName: canonicalAgentName(session.threadId),
+    }
   );
 }
 

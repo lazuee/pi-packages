@@ -7,11 +7,11 @@ import {
   nul,
   obj,
   opt,
+  type Static,
   str,
   union,
   unknown,
 } from "@earendil-works/pi-schema";
-import type { Static } from "@earendil-works/pi-schema";
 
 import { BindingSchema } from "./identity.js";
 

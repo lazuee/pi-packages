@@ -55,7 +55,7 @@ export class HistorySearch {
     // Workers run outside jiti. Checked JavaScript also works when the
     // published source package is installed beneath node_modules.
     const worker = new Worker(
-      new URL("history-search-worker.mjs", import.meta.url),
+      new URL("./history-search-worker.mjs", import.meta.url),
       {
         workerData: { path: this.path },
         execArgv: [],
@@ -117,10 +117,10 @@ export class HistorySearch {
         signal?.addEventListener("abort", abort, { once: true });
         worker.ref();
         worker.postMessage({ id, request });
-      } catch (error) {
+      } catch (cause) {
         finish();
         this.pending.delete(id);
-        reject(new Error(UNAVAILABLE, { cause: error }));
+        reject(new Error(UNAVAILABLE, { cause }));
       }
     });
   }
@@ -149,7 +149,7 @@ export class HistorySearch {
       return;
     }
     for (const item of changed) this.indexed.set(item.item_id, item);
-    const { generation } = this;
+    const generation = this.generation;
     const previous = this.indexing;
     const work = (async () => {
       await previous;
@@ -230,7 +230,7 @@ export class HistorySearch {
       },
       signal
     );
-    if (!Array.isArray(ids)) throw new TypeError(UNAVAILABLE);
+    if (!Array.isArray(ids)) throw new Error(UNAVAILABLE);
     const scope = new Map(items.map((item) => [item.item_id, item]));
     return ids.map((id) => scope.get(id)!);
   }
@@ -254,7 +254,7 @@ export class HistorySearch {
 
   private stop(error: Error): void {
     this.generation++;
-    const { worker } = this;
+    const worker = this.worker;
     this.worker = undefined;
     for (const pending of this.pending.values()) pending.reject(error);
     this.pending.clear();

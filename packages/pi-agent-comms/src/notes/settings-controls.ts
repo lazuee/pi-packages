@@ -1,14 +1,14 @@
 import { getSettingsListTheme } from "@earendil-works/pi-coding-agent";
-import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { SettingsList } from "@earendil-works/pi-tui";
 
 import {
   IDLE_MINUTES,
   NEW_WINDOW_REQUESTS,
+  NOTES_STORAGE_MODES,
+  type NotesSettings,
   ROLLOVER_TAILS,
 } from "./settings.js";
-import type { NotesSettings } from "./settings.js";
-import { TASK_BOUNDARY_PRESETS, taskBoundaryLabel } from "./task-boundary.js";
+import { TASK_BOUNDARY_PRESETS, taskBoundaryLabel } from "./window-message.js";
 
 export type NotesSettingsAction =
   | "close"
@@ -24,7 +24,6 @@ const ROLLOVER_TAIL_LABELS = {
 } as const;
 
 export function createNotesSettingsControls(
-  ctx: ExtensionContext,
   options: {
     settings: () => NotesSettings;
     settingsPath: string;
@@ -56,6 +55,14 @@ export function createNotesSettingsControls(
               ? "On"
               : "Whitelist",
         values: ["Off", "On", "Whitelist"],
+      },
+      {
+        id: "storage",
+        label: "Notes storage",
+        description:
+          "Local stores notes in Pi session SQLite. Server uses the shared @howaboua/agent-comms HTTP server.",
+        currentValue: settings.storage,
+        values: [...NOTES_STORAGE_MODES],
       },
       {
         id: "sessionPruning",
@@ -125,16 +132,13 @@ export function createNotesSettingsControls(
         description:
           "Remind the agent to start a fresh window between tasks once usage reaches this threshold. Only for windows larger than 272k tokens. Set taskBoundaryReminder in the notes settings JSON for a custom token count (0 disables).",
         currentValue: taskBoundaryLabel(settings.taskBoundaryReminder),
-        values: [
-          ...TASK_BOUNDARY_PRESETS.map(taskBoundaryLabel),
-          "custom (edit JSON)",
-        ],
+        values: TASK_BOUNDARY_PRESETS.map(taskBoundaryLabel),
       },
       {
         id: "idle",
         label: "Idle rollover",
         description:
-          "After this idle period, your next message starts a new window if the last turn saved notes. GPT intervals are recommendations, not cache limits.",
+          "After this idle period, the next input starts a new window if the configured notes or tail is ready; otherwise it continues here. GPT intervals are recommendations, not cache limits.",
         currentValue: idleValue(settings.idleMinutes),
         values: IDLE_MINUTES.map(idleValue),
       },
@@ -142,7 +146,7 @@ export function createNotesSettingsControls(
         id: "rolloverTail",
         label: "Rollover tail",
         description:
-          "For notes-only /compact and idle rollover: Conversation keeps user messages, attachments and assistant replies since the last completed Notes save. Full adds complete tool calls and extension messages. Both ask for a save if none qualifies.",
+          "For notes-only /compact and idle rollover: Conversation keeps user messages, attachments and assistant replies since the last completed Notes save. Full adds complete tool calls and extension messages. /compact asks for a save if none qualifies; idle continues here.",
         currentValue: ROLLOVER_TAIL_LABELS[settings.rolloverTail],
         values: ROLLOVER_TAILS.map((mode) => ROLLOVER_TAIL_LABELS[mode]),
       },
@@ -150,7 +154,7 @@ export function createNotesSettingsControls(
         id: "prune",
         label: "Prune missing sessions",
         description:
-          "Remove notes, cached responses and history index entries for missing session files. Keeps the active session, unknown paths and inaccessible files. Confirmation required.",
+          "Remove notes and history index entries for missing session files. Keeps the active session, unknown paths and inaccessible files. Confirmation required.",
         currentValue: "select…",
         values: ["select…", "prune…"],
       },
@@ -171,14 +175,6 @@ export function createNotesSettingsControls(
         return;
       }
       const current = options.settings();
-      if (id === "taskBoundaryReminder" && value === "custom (edit JSON)") {
-        ctx.ui.notify(
-          `Set taskBoundaryReminder to a positive whole token count in ${options.settingsPath}, then reload Pi. 0 is off.`,
-          "info"
-        );
-        list.updateValue(id, taskBoundaryLabel(current.taskBoundaryReminder));
-        return;
-      }
       const save = (settings: NotesSettings) =>
         done({ settings, selected: id });
       if (id === "active")
@@ -187,7 +183,10 @@ export function createNotesSettingsControls(
           active:
             value === "Off" ? "off" : value === "On" ? "all" : "whitelist",
         });
-      else if (id === "sharing")
+      else if (id === "storage") {
+        const storage = NOTES_STORAGE_MODES.find((mode) => mode === value);
+        if (storage) save({ ...current, storage });
+      } else if (id === "sharing")
         save({ ...current, shareSubagentContext: value === "on" });
       else if (id === "noteSaveMarkers")
         save({ ...current, noteSaveMarkers: value === "on" });

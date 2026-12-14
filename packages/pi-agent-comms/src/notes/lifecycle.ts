@@ -27,12 +27,13 @@ import {
   branchBackwards,
   currentRun,
   findRolloverTail,
+  type RolloverTail,
 } from "./rollover-tail.js";
-import type { RolloverTail } from "./rollover-tail.js";
 import { RolloverRequests } from "./rollover.js";
 import type {
   IdleMinutes,
   NewWindowRequests,
+  NotesStorageMode,
   RolloverTailMode,
 } from "./settings.js";
 import { savedNotesIdentity } from "./shared-notes.js";
@@ -49,8 +50,8 @@ import {
 // Public event coordinator owns window identity and orders settlement before admissions.
 export class NotesLifecycle {
   readonly windows = new Windows();
-  gptPromptMode = () => false;
   active = false;
+  storage: NotesStorageMode = "local";
   normalCompaction = false;
   newWindowRequests: NewWindowRequests = "unrestricted";
   taskCompletionRollover = false;
@@ -84,16 +85,14 @@ export class NotesLifecycle {
     this.admission = new IdleAdmission(
       this,
       pi,
-      (ctx, source) =>
-        this.normalCompaction || source === "custom"
-          ? this.requests.roll(
-              ctx,
-              false,
-              undefined,
-              undefined,
-              this.normalCompaction ? undefined : this.retainedTail(ctx)
-            )
-          : this.rollNotes(ctx),
+      (ctx) => {
+        const tail = this.normalCompaction ? undefined : this.retainedTail(ctx);
+        if (!this.normalCompaction && this.rolloverTail !== "off" && !tail)
+          throw new Error(
+            "No eligible saved checkpoint; the current context remains"
+          );
+        return this.requests.roll(ctx, false, undefined, undefined, tail);
+      },
       () => this.requests.pending,
       () => this.checkpoint.pending
     );
@@ -145,8 +144,7 @@ export class NotesLifecycle {
         this.agent(ctx),
         noteHints(this.store, ctx, this.agent(ctx)),
         false,
-        inherited ? "identity" : "window",
-        this.gptPromptMode()
+        inherited ? "identity" : "window"
       );
     } else if (
       latest.type === "custom_message" &&
@@ -158,8 +156,7 @@ export class NotesLifecycle {
         this.agent(ctx),
         noteHints(this.store, ctx, this.agent(ctx)),
         false,
-        "identity",
-        this.gptPromptMode()
+        "identity"
       );
     }
   }
@@ -196,7 +193,7 @@ export class NotesLifecycle {
       this.windows.current?.currentWindowId
     );
   }
-  private retainedTail(ctx: ExtensionContext): RolloverTail | undefined {
+  retainedTail(ctx: ExtensionContext): RolloverTail | undefined {
     const windowId = this.windows.current?.currentWindowId;
     if (windowId && this.rolloverTail !== "off")
       return findRolloverTail(ctx.sessionManager, windowId, this.rolloverTail);
@@ -222,12 +219,10 @@ export class NotesLifecycle {
     parentCallId?: string
   ): boolean {
     if (this.newWindowRequests === "off")
-      throw new Error(
-        "New window requests are disabled. Continue in the current window."
-      );
+      throw new Error("New context disabled. Continue here.");
     if (!resume && !this.taskCompletionRollover)
       throw new Error(
-        "Task-completion rollover is disabled. Continue here, or use new_context without resume: false."
+        "Rollover without continuation disabled. Continue here or omit resume."
       );
     if (this.checkpoint.pending || this.admission.pending) return false;
     if (this.requests.pending) return false;
@@ -241,7 +236,7 @@ export class NotesLifecycle {
       )
     )
       throw new Error(
-        "Save your progress in your own notes using a relative path, wait for the write to succeed, then call new_context next. Writing another agent's notes does not save your checkpoint."
+        "Write or append to your own notes using a relative path. After success, call new_context next. Routed writes do not count."
       );
     this.requests.schedule(ctx, handoff, resume);
     return true;
@@ -288,7 +283,6 @@ export class NotesLifecycle {
       hint,
       trim,
       "window",
-      this.gptPromptMode(),
       handoff?.id ?? selectedWindowRole(ctx.sessionManager.getBranch()),
       tail
     );

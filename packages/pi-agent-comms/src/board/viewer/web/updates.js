@@ -9,11 +9,11 @@ export function createUpdates({
   async function refresh(explicit = false) {
     const focused = document.activeElement;
     const focusKey =
-      focused?.dataset?.channel === undefined
-        ? focused?.dataset?.thread
+      focused?.dataset?.channel !== undefined
+        ? ["channel", focused.dataset.channel]
+        : focused?.dataset?.thread
           ? ["thread", focused.dataset.thread]
-          : null
-        : ["channel", focused.dataset.channel];
+          : null;
     const params = threadParams();
     const [detail, page, conversation] = await Promise.all([
       api("/api/board", { boardId: state.board }),

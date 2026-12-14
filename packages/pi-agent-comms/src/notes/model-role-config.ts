@@ -32,7 +32,7 @@ export function roleConfigPath(): string {
 
 export function readRoleConfig(path = roleConfigPath()): RoleConfig {
   if (!existsSync(path)) return { roles: [] };
-  const value: unknown = JSON.parse(readFileSync(path, "utf-8"));
+  const value: unknown = JSON.parse(readFileSync(path, "utf8"));
   if (
     !value ||
     typeof value !== "object" ||

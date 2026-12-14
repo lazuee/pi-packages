@@ -3,10 +3,10 @@ import type {
   ExtensionContext,
 } from "@earendil-works/pi-coding-agent";
 
+import { MUTATIONS, parseBoardRequest } from "../contract.js";
 import { binding, parseBinding, saveBinding } from "../identity.js";
 import type { BoardAdapter } from "../integration.js";
-import { parseEnvelope } from "../protocol.js";
-import type { BoardEnvelope } from "../protocol.js";
+import { type BoardEnvelope, parseEnvelope } from "../protocol.js";
 import type { BoardOwner } from "./owner.js";
 import type { BoardTurns } from "./turns.js";
 
@@ -66,9 +66,8 @@ export class BoardRouting {
         throw new Error(
           "Bind board identity only in a fresh idle child before its first task"
         );
-      const { legacyAgentName: _legacy, ...proposed } = request.binding;
       const adopted = {
-        ...proposed,
+        ...request.binding,
         sessionId: own.sessionId,
         agentName: own.agentName,
         parentSessionId: request.binding.sessionId,
@@ -111,17 +110,28 @@ export class BoardRouting {
         if (
           error instanceof Error &&
           error.message.startsWith("Shared context response was lost")
-        )
+        ) {
+          const action =
+            request.operation === "board-call"
+              ? parseBoardRequest(request.params).action
+              : undefined;
+          const read =
+            request.operation === "board-catchup" ||
+            (request.operation === "board-call" &&
+              (action === undefined || !MUTATIONS.has(action)));
           throw new Error(
-            "Board response lost; a mutation may have completed. Read the channel/thread before retrying",
+            read
+              ? "Board response lost. Retry the read."
+              : "Board response lost. A write may have committed. Reread the channel or thread before retrying.",
             { cause: error }
           );
+        }
         if (
           error instanceof Error &&
           error.message.startsWith("Shared context owner is unavailable")
         )
           throw new Error(
-            "Board owner unavailable; resume its Pi session and reconnect its machine",
+            "Board owner unavailable. Ask the user to resume its Pi session and reconnect its machine.",
             { cause: error }
           );
         throw error;
@@ -147,7 +157,7 @@ export class BoardRouting {
   requireAdapter() {
     if (!this.adapter)
       throw new Error(
-        "Board member route unavailable; load the extension that manages this session's board membership"
+        "Board route unavailable. Ask the user to load the membership extension."
       );
     return this.adapter;
   }

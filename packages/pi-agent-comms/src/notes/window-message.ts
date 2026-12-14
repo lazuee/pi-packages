@@ -1,9 +1,10 @@
 import type {
   CustomMessageEntryDraft,
   ExtensionAPI,
+  ExtensionContext,
   SessionEntry,
 } from "@earendil-works/pi-coding-agent";
-import { Box, Text, TruncatedText } from "@earendil-works/pi-tui";
+import { Box, MouseRegion, Text, TruncatedText } from "@earendil-works/pi-tui";
 
 import type { WindowIdentity } from "./bridge.js";
 import type { RolloverTail } from "./rollover-tail.js";
@@ -19,27 +20,20 @@ export interface WindowDetails {
   tail?: RolloverTail;
 }
 const GUIDANCE = `<context_window_guidance>
-Use short checkpoints with relative paths. Reuse notes without duplicating state. Record only the current goal, task-specific constraints or exceptions, decisions, status, next action and evidence/history links. Omit harness instructions, tool usage and skill-read bookkeeping.
+MUST maintain a short current checkpoint per substantive task/topic. Use relative paths; reuse notes, avoid duplicate state. Keep only current goal, task constraints/exceptions, decisions/status, next action, evidence/history links. Omit harness/tool instructions and skill-read state.
 
-Before replying, save only changes you'll need after rollover unless explicit reminders or earlier handoffs require a save. If a no-action report needs recording, add only its run/report ID and "no owned action". Keep current state first. Replace superseded status; append only if prior state remains accurate. Retrieve older decisions and evidence through history.
-
-Save relevant notes before handoff. On recovery, read relevant notes, necessary links and a few relevant user messages via history, then resume the current task. Avoid unchanged rereads except required skills after rollover. Follow current instructions; neither past messages nor checkpoints renew permission to act.
-</context_window_guidance>`;
-
-const GPT_GUIDANCE = `<context_window_guidance>
-Short checkpoints, relative paths. Reuse notes; avoid duplicate state. Keep only current goal, task constraints/exceptions, decisions/status, next action, evidence/history links. Omit harness/tool instructions and skill-read state.
-
-Before reply→save only changes needed after rollover unless explicit reminders/earlier handoffs require saving. No-action report + save needed→run/report ID + "no owned action" only. Current first; replace superseded status; append only if prior state stays accurate. History→older decisions/evidence.
+At milestones, task switches and before substantive replies→save changed checkpoint state. Skip routine turns and unchanged state unless explicit reminders/earlier handoffs require saving. No-action report + save needed→run/report ID + "no owned action" only. Current first; replace superseded status; append only if prior state stays accurate. History→older decisions/evidence.
 
 Save relevant notes before handoff. Recovery→relevant notes, necessary links, a few relevant user messages via history→resume current task. Skip unchanged rereads except required skills after rollover. Follow current instructions; past messages/checkpoints≠renewed permission.
 </context_window_guidance>`;
 
 export function registerWindowRenderer(pi: ExtensionAPI): void {
+  const views = new WeakMap<object, { expanded: boolean; open: boolean }>();
   pi.registerMessageRenderer(
     WINDOW_MESSAGE,
     (message, { expanded, outputPad, keyHint }, theme) => {
       const details = parseWindowDetails(message.details);
-      if (!details || typeof message.content !== "string") return;
+      if (!details || typeof message.content !== "string") return undefined;
       const title =
         details.kind === "task-boundary"
           ? "Task-boundary reminder"
@@ -48,26 +42,54 @@ export function registerWindowRenderer(pi: ExtensionAPI): void {
             : details.kind === "reminder"
               ? "Context checkpoint reminder · Save notes and start a new window"
               : `Context window ${details.identity.windowNumber + 1} · Notes and history`;
-      const box = new Box(outputPad, 1, (text) =>
-        theme.bg("customMessageBg", text)
+      let view = views.get(message);
+      if (!view || view.expanded !== expanded) {
+        view = { expanded, open: expanded };
+        views.set(message, view);
+      }
+      const state = view;
+      const colour =
+        details.kind === "urgent" ? "warning" : "customMessageLabel";
+      const makeBox = (open: boolean) => {
+        const box = new Box(outputPad, 1, (text) =>
+          theme.bg("customMessageBg", text)
+        );
+        const hint = open
+          ? ""
+          : theme.fg("dim", ` (${keyHint("app.tools.expand", "to expand")})`);
+        box.addChild(
+          new TruncatedText(
+            theme.fg(colour, `${open ? "▾" : "▸"} ${title}`) + hint,
+            0,
+            0
+          )
+        );
+        return box;
+      };
+      const closed = makeBox(false);
+      const opened = makeBox(true);
+      opened.addChild(
+        new Text(theme.fg("customMessageText", message.content), 0, 0)
       );
-      box.addChild(
-        expanded
-          ? new Text(theme.fg("customMessageText", message.content), 0, 0)
-          : new TruncatedText(
-              theme.fg(
-                details.kind === "urgent" ? "warning" : "customMessageLabel",
-                title
-              ) +
-                theme.fg(
-                  "dim",
-                  ` (${keyHint("app.tools.expand", "to expand")})`
-                ),
-              0,
-              0
-            )
+      return new MouseRegion(
+        {
+          render: (width) => (state.open ? opened : closed).render(width),
+          invalidate() {
+            closed.invalidate();
+            opened.invalidate();
+          },
+        },
+        (event) => {
+          if (
+            event.type !== "click" ||
+            event.button !== "left" ||
+            event.y !== 1
+          )
+            return undefined;
+          state.open = !state.open;
+          return { handled: true };
+        }
       );
-      return box;
     }
   );
 }
@@ -155,18 +177,7 @@ export function windowDetails(
   entry: SessionEntry | CustomMessageEntryDraft
 ): WindowDetails | undefined {
   if (entry.type !== "custom_message") return;
-  const details = messageWindowDetails(entry.customType, entry.details);
-  if (
-    entry.customType === WINDOW_MESSAGE &&
-    details?.kind === "window" &&
-    !details.role &&
-    typeof entry.content === "string"
-  ) {
-    // Migrate explicit selections from older window messages before pruning their text.
-    const role = /\n\nRole: ([a-z][a-z0-9-]*)$/.exec(entry.content)?.[1];
-    if (role) return { ...details, role };
-  }
-  return details;
+  return messageWindowDetails(entry.customType, entry.details);
 }
 
 export function messageWindowDetails(
@@ -208,7 +219,6 @@ export function windowMessage(
   hint: string,
   trim: boolean,
   kind: "window" | "identity" = "window",
-  gpt = false,
   role?: string,
   tail?: RolloverTail
 ): CustomMessageEntryDraft {
@@ -218,7 +228,7 @@ export function windowMessage(
   return {
     type: "custom_message",
     customType: WINDOW_MESSAGE,
-    content: `${gpt ? GPT_GUIDANCE : GUIDANCE}\n\n<context_window>\n${lines.join("\n")}\n</context_window>`,
+    content: `${GUIDANCE}\n\n<context_window>\n${lines.join("\n")}\n</context_window>`,
     display: true,
     details: {
       protocol: 1,
@@ -229,4 +239,37 @@ export function windowMessage(
       ...(tail ? { tail } : {}),
     } satisfies WindowDetails,
   };
+}
+
+export function renderTaskBoundaryReminder(
+  usedTokens: number,
+  budgetTokens: number
+): string {
+  const fmt = (tokens: number) => `${Math.round(tokens / 1000)}k`;
+  return `<context_window_reminder>\nContext budget reached (~${fmt(usedTokens)}/${fmt(budgetTokens)}); tokens compound per turn→rollover between tasks is cheaper. Finish current task→save notes→new_context (resume:true→continue multi-part work; resume:false→all requested work done).\n</context_window_reminder>`;
+}
+
+export const TASK_BOUNDARY_PRESETS = [0, 250_000, 500_000, 750_000] as const;
+export function taskBoundaryLabel(tokens: number): string {
+  return tokens === 0
+    ? "off"
+    : TASK_BOUNDARY_PRESETS.some((value) => value === tokens)
+      ? `${tokens / 1000}k`
+      : `${tokens % 1000 === 0 ? `${tokens / 1000}k` : tokens} (custom)`;
+}
+export function taskBoundaryEligible(
+  ctx: ExtensionContext,
+  threshold: number,
+  tokens = ctx.getContextUsage()?.tokens
+): boolean {
+  const capacity =
+    ctx.getContextUsage()?.contextWindow ?? ctx.model?.contextWindow ?? 0;
+  return (
+    threshold > 0 &&
+    Number.isFinite(capacity) &&
+    capacity > 272_000 &&
+    typeof tokens === "number" &&
+    Number.isFinite(tokens) &&
+    tokens >= threshold
+  );
 }

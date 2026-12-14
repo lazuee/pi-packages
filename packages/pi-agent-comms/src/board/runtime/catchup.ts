@@ -19,7 +19,6 @@ export class BoardCatchup {
     ctx: ExtensionContext,
     error?: unknown
   ) => void;
-  private readonly gpt: () => boolean;
   constructor(
     pi: ExtensionAPI,
     awareness: BoardAwareness,
@@ -27,24 +26,17 @@ export class BoardCatchup {
       ctx: ExtensionContext,
       request: BoardEnvelope
     ) => Promise<unknown>,
-    availability: (ctx: ExtensionContext, error?: unknown) => void,
-    gpt: () => boolean
+    availability: (ctx: ExtensionContext, error?: unknown) => void
   ) {
     this.pi = pi;
     this.awareness = awareness;
     this.request = request;
     this.availability = availability;
-    this.gpt = gpt;
   }
   async read(
     ctx: ExtensionContext
   ): Promise<{ content: string; accepted: () => void }> {
-    const empty = {
-      content: "",
-      accepted: () => {
-        /* empty */
-      },
-    };
+    const empty = { content: "", accepted: () => {} };
     const own = binding(ctx);
     if (!own.enabled) return empty;
     try {
@@ -76,13 +68,13 @@ export class BoardCatchup {
         .some((tool) => ["exec", "code", "notebook"].includes(tool));
       return {
         content: result.length
-          ? `\n\n${this.gpt() ? "Unread board updates→read task-relevant threads:" : "Unread board updates available; read if relevant to the current task:"} ${[
+          ? `\n\nUnread board updates→read task-relevant threads: ${[
               ...new Set(result.map((post) => post.thread_id)),
             ]
-              .map((thread_id) => {
+              .map((thread) => {
                 const args = JSON.stringify({
-                  action: "read_thread",
-                  thread_id,
+                  action: "read",
+                  thread,
                 });
                 return nested ? `tools.board(${args})` : `board ${args}`;
               })

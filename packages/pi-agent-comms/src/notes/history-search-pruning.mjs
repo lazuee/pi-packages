@@ -29,8 +29,11 @@ export function createHistoryPruning() {
     try {
       const { size } = await input.stat();
       if (!size) return empty;
-      // The header is the first line; avoid streaming the rest.
-      const header = await firstRecord(input, size);
+      let header;
+      for await (const entry of records(input, 0, size)) {
+        header = entry;
+        break;
+      }
       if (header?.type !== "session" || header.id !== sessionId)
         throw new Error("History source identity changed");
       const marker = header.notesPruning;
@@ -105,25 +108,10 @@ export function createHistoryPruning() {
   };
 }
 
-/** @param {import("node:fs/promises").FileHandle} input @param {number} size */
-async function firstRecord(input, size) {
-  const probe = Buffer.alloc(Math.min(64 * 1024, size));
-  const { bytesRead } = await input.read(probe, 0, probe.length, 0);
-  if (!bytesRead)
-    throw new Error("History source changed during reconciliation");
-  const end = probe.subarray(0, bytesRead).indexOf("\n");
-  return JSON.parse(probe.subarray(0, end === -1 ? bytesRead : end).toString());
-}
-
-/**
- * @param {import("node:fs/promises").FileHandle} input
- * @param {number} start
- * @param {number} size
- * @yields {unknown} One parsed JSONL record.
- */
+/** @param {import("node:fs/promises").FileHandle} input @param {number} start @param {number} size */
 async function* records(input, start, size) {
   const buffer = Buffer.alloc(64 * 1024);
-  const decoder = new StringDecoder("utf-8");
+  const decoder = new StringDecoder("utf8");
   let pending = "";
   for (let position = start; position < size;) {
     const { bytesRead } = await input.read(

@@ -7,8 +7,6 @@ import {
   prepareBranchEntries,
 } from "@earendil-works/pi-coding-agent";
 
-import { projectTreeCheckpointBranch } from "./tree-checkpoint.js";
-import { projectTreeHandoffBranch } from "./tree-handoff-read.js";
 import type { Windows } from "./windows.js";
 
 export function prepareCompactionProjection(
@@ -17,14 +15,7 @@ export function prepareCompactionProjection(
   windows: Windows
 ): { cancel: true } | undefined {
   try {
-    const branch = projectTreeHandoffBranch(
-      windows.projectBranch(
-        projectTreeCheckpointBranch(
-          event.branchEntries,
-          ctx.sessionManager.getEntries()
-        )
-      )
-    );
+    const branch = windows.projectBranch(event.branchEntries);
     if (
       branch.length === event.branchEntries.length &&
       branch.every((entry, index) => entry === event.branchEntries[index])
@@ -33,8 +24,7 @@ export function prepareCompactionProjection(
     const physicalCut = event.branchEntries.findIndex(
       (entry) => entry.id === event.preparation.firstKeptEntryId
     );
-    if (physicalCut === -1)
-      throw new Error("Compaction kept boundary is missing");
+    if (physicalCut < 0) throw new Error("Compaction kept boundary is missing");
     const keptIds = new Set(
       event.branchEntries.slice(physicalCut).map((entry) => entry.id)
     );
@@ -46,7 +36,7 @@ export function prepareCompactionProjection(
     const cut = projected.findIndex((entry) =>
       keptIds.has(entry.sourceEntry.id)
     );
-    if (cut === -1) throw new Error("Current context kept boundary is missing");
+    if (cut < 0) throw new Error("Current context kept boundary is missing");
     const summarized = projected.slice(0, cut);
     const messages = summarized
       .flatMap((entry) => entry.messages)

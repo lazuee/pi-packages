@@ -1,11 +1,6 @@
 import { createHash } from "node:crypto";
+import { constants } from "node:fs";
 import { open, stat } from "node:fs/promises";
-
-import {
-  isTreeArchiveManifestData,
-  MAX_ARCHIVE_DEPTH,
-  TREE_ARCHIVE_ENTRY_TYPE,
-} from "./tree-archive-manifest.mjs";
 
 /** @param {unknown} value @returns {value is Record<string, unknown>} */
 function object(value) {
@@ -64,14 +59,7 @@ const SHARING_ENTRIES = new Set([
   "shepherdr-attachment-detached",
 ]);
 
-/**
- * Reads the file backwards in whole chunks.
- *
- * @param {import("node:fs/promises").FileHandle} file
- * @param {number} size
- * @param {AbortSignal} [signal]
- * @yields {Buffer} A chunk, ordered from the end of the file.
- */
+/** @param {import("node:fs/promises").FileHandle} file @param {number} size @param {AbortSignal} [signal] */
 async function* reverseChunks(file, size, signal) {
   let position = size;
   while (position > 0) {
@@ -97,63 +85,98 @@ async function* reverseChunks(file, size, signal) {
   }
 }
 
-/**
- * Reads complete lines backwards, hashing every byte it passes.
- *
- * @param {import("node:fs/promises").FileHandle} file
- * @param {number} size
- * @param {import("node:crypto").Hash} hash
- * @param {AbortSignal} [signal]
- * @yields {Buffer} One line, ordered from the end of the file.
- */
-async function* reverseLines(file, size, hash, signal) {
+const TOO_LARGE =
+  "Saved history is too large to transfer; open it on its machine to read it";
+
+/** @typedef {{recordBytes:number, retainedBytes:number, retainedRecords:number}} SavedHistoryLimits */
+
+/** @param {import("node:fs/promises").FileHandle} file @param {number} size @param {import("node:crypto").Hash} hash @param {AbortSignal | undefined} signal @param {number} maxLineBytes */
+async function* reverseLines(file, size, hash, signal, maxLineBytes) {
   /** @type {Buffer[]} */
   let parts = [];
+  let partBytes = 0;
   for await (const chunk of reverseChunks(file, size, signal)) {
     hash.update(chunk);
     let end = chunk.length;
     for (let index = chunk.length - 1; index >= 0; index--) {
       if (chunk[index] !== 10) continue;
       const tail = chunk.subarray(index + 1, end);
+      if (partBytes + tail.length > maxLineBytes) throw new Error(TOO_LARGE);
       // Long JSONL records span many chunks. Scan each byte once and join
       // fragments only at the newline, rather than recopying a growing line.
       if (parts.length) {
         parts.push(tail);
-        yield Buffer.concat(parts.toReversed());
+        yield Buffer.concat(parts.reverse());
         parts = [];
+        partBytes = 0;
       } else yield tail;
       end = index;
     }
-    if (end) parts.push(chunk.subarray(0, end));
+    if (end) {
+      partBytes += end;
+      if (partBytes > maxLineBytes) throw new Error(TOO_LARGE);
+      parts.push(chunk.subarray(0, end));
+    }
   }
-  yield Buffer.concat(parts.toReversed());
+  yield Buffer.concat(parts.reverse());
 }
 
 /** Read only recorded session paths. Identity is session-wide; notes follow the active parent chain. */
 /** @param {string} path @param {AbortSignal} [signal] @param {boolean} [history] @returns {Promise<import("./saved-session.js").SavedNotesSession>} */
 export async function readSavedNotesSession(path, signal, history = false) {
+  return readSnapshot(path, signal, history);
+}
+
+/** Bound a history snapshot before retaining or parsing oversized records.
+ * @param {string} path @param {AbortSignal} signal @param {SavedHistoryLimits} limits
+ * @returns {Promise<import("./saved-session.js").SavedNotesSession>}
+ */
+export async function readBoundedSavedHistory(path, signal, limits) {
+  if (
+    ![limits.recordBytes, limits.retainedBytes, limits.retainedRecords].every(
+      (limit) => Number.isSafeInteger(limit) && limit > 0
+    )
+  )
+    throw new Error("Invalid saved history limits");
+  return readSnapshot(path, signal, true, limits);
+}
+
+/** @param {string} path @param {AbortSignal | undefined} signal @param {boolean} history @param {SavedHistoryLimits} [limits]
+ * @returns {Promise<import("./saved-session.js").SavedNotesSession>}
+ */
+async function readSnapshot(path, signal, history, limits) {
   signal?.throwIfAborted();
-  const file = await open(path, "r");
+  const file = await open(
+    path,
+    limits ? constants.O_RDONLY | constants.O_NONBLOCK : "r"
+  );
   try {
     const before = await file.stat();
+    if (limits && !before.isFile())
+      throw new Error("Invalid saved session file");
     const hash = createHash("sha256");
+    let retainedBytes = 0;
     /** @type {import("@earendil-works/pi-coding-agent").SessionEntry[]} */
     const entries = [];
     /** @type {import("@earendil-works/pi-coding-agent").SessionEntry[]} */
     const branch = [];
-    /** @type {Map<string, {base:string|null,depth:number}[]>} */
-    const archived = new Map();
     /** @type {string | undefined} */
     let threadId;
     /** @type {string | null | undefined} */
     let target;
-    for await (const line of reverseLines(file, before.size, hash, signal)) {
+    for await (const line of reverseLines(
+      file,
+      before.size,
+      hash,
+      signal,
+      limits?.recordBytes ?? Infinity
+    )) {
       signal?.throwIfAborted();
       if (!line.length) continue;
       /** @type {unknown} */
       let entry;
       try {
-        entry = JSON.parse(line.toString("utf-8"));
+        entry = JSON.parse(line.toString("utf8"));
       } catch {
         throw new Error(
           "Saved notes are being updated. Retry after the session settles."
@@ -168,36 +191,19 @@ export async function readSavedNotesSession(path, signal, history = false) {
       const active = entry.id === target;
       if (active) target = entry.parentId;
       if (history) {
-        // Pi appends descendants after their parents, including Tree manifests
-        // after their archived leaves. Follow only active manifests' ancestry.
-        const paths = archived.get(entry.id) ?? [];
-        archived.delete(entry.id);
-        for (const path of paths) {
-          if (++path.depth >= MAX_ARCHIVE_DEPTH || entry.parentId === path.base)
-            continue;
-          if (entry.parentId !== null) {
-            const parents = archived.get(entry.parentId) ?? [];
-            parents.push(path);
-            archived.set(entry.parentId, parents);
-          }
-        }
-        if (
-          active &&
-          isCustom(entry) &&
-          entry.customType === TREE_ARCHIVE_ENTRY_TYPE &&
-          isTreeArchiveManifestData(entry.data) &&
-          entry.data.archivedLeafId !== entry.data.branchBaseId
-        ) {
-          const paths = archived.get(entry.data.archivedLeafId) ?? [];
-          paths.push({ base: entry.data.branchBaseId, depth: 0 });
-          archived.set(entry.data.archivedLeafId, paths);
-        }
         if (
           active ||
-          paths.length ||
           (isCustom(entry) && SHARING_ENTRIES.has(entry.customType))
-        )
+        ) {
+          retainedBytes += line.length;
+          if (
+            limits &&
+            (retainedBytes > limits.retainedBytes ||
+              entries.length >= limits.retainedRecords)
+          )
+            throw new Error(TOO_LARGE);
           entries.push(entry);
+        }
         if (active) branch.push(entry);
         continue;
       }
@@ -243,12 +249,13 @@ export async function readSavedNotesSession(path, signal, history = false) {
           "Saved notes changed during the read. Retry the lookup."
         );
     }
+    signal?.throwIfAborted();
     if (!threadId || (target !== undefined && target !== null))
       throw new Error("Saved notes have an incomplete session branch");
     return {
       threadId,
-      entries: entries.toReversed(),
-      branch: branch.toReversed(),
+      entries: entries.reverse(),
+      branch: branch.reverse(),
       savedAt: before.mtimeMs,
     };
   } finally {

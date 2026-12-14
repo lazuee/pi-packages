@@ -7,7 +7,7 @@ import { BoardCatchup } from "./catchup.js";
 import type { BoardRuntime } from "./coordinator.js";
 import { BoardTurns } from "./turns.js";
 
-/** Optional inference, turn delivery and summary machinery, loaded only when on. */
+/** Instantiate inference, turn delivery and summary machinery only when on. */
 export async function createBoardEngine(
   pi: ExtensionAPI,
   runtime: BoardRuntime
@@ -17,23 +17,22 @@ export async function createBoardEngine(
     pi,
     (ctx) => runtime.population(ctx),
     availability,
-    () => runtime.adapter?.briefing,
-    () => runtime.gptPromptMode
+    () => runtime.adapter?.briefing
   );
   const catchup = new BoardCatchup(
     pi,
     awareness,
     (ctx, request) => runtime.toOwner(ctx, request),
-    availability,
-    () => runtime.gptPromptMode
+    availability
   );
   const turns = new BoardTurns(
     pi,
     (ctx, request) => runtime.toOwner(ctx, request),
     availability,
-    (ctx, ids) => awareness.markSeen(ctx, ids)
+    (ctx, ids) => awareness.markSeen(ctx, ids),
+    (ctx) => awareness.seen(ctx)
   );
-  const summarizer = new BoardSummarizer();
+  const summarizer = new BoardSummarizer(pi);
   await activateBoard(pi, runtime);
   return { awareness, catchup, turns, summarizer };
 }

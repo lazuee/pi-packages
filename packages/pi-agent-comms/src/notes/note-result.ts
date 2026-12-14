@@ -4,72 +4,64 @@ import {
   bool,
   compile,
   int,
-  nul,
   obj,
   opt,
+  type Schema,
   str,
-  union,
   unsafe,
 } from "@earendil-works/pi-schema";
 
 const OPTIONAL_STRING = opt(str());
 const OPTIONAL_BOOLEAN = opt(bool());
-const MATCH = obj({ line_number: int(), line: str() }, { open: true });
+const OPTIONAL_INT = opt(int({ minimum: 0 }));
 
 // Pi codemode needs this declaration to return structuredContent rather than text.
-export const NOTES_OUTPUT_SCHEMA = {
+export const NOTES_OUTPUT_SCHEMA: Schema = {
   ...obj({}, { open: true }),
   additionalProperties: true,
 };
 
+const NOTE_SUMMARY = obj(
+  {
+    path: str(),
+    agent: OPTIONAL_STRING,
+    updated_at: OPTIONAL_STRING,
+    bytes: OPTIONAL_INT,
+    match_count: OPTIONAL_INT,
+    snippets: opt(arr(str())),
+  },
+  { open: true }
+);
+
 const NOTES_RESULT_SCHEMA = obj(
   {
-    file: opt(
-      union([
-        obj(
-          {
-            path: str(),
-            content: OPTIONAL_STRING,
-            append_only: OPTIONAL_BOOLEAN,
-          },
-          { open: true }
-        ),
-        nul(),
-      ])
-    ),
-    files: opt(
-      arr(
-        obj(
-          {
-            path: str(),
-            updated_at: OPTIONAL_STRING,
-            created_at: OPTIONAL_STRING,
-            matches: opt(arr(MATCH)),
-            truncated: OPTIONAL_BOOLEAN,
-            append_only: OPTIONAL_BOOLEAN,
-          },
-          { open: true }
-        )
-      )
-    ),
-    usage: OPTIONAL_STRING,
+    results: opt(arr(NOTE_SUMMARY)),
+    path: OPTIONAL_STRING,
+    agent: OPTIONAL_STRING,
+    updated_at: OPTIONAL_STRING,
+    content: OPTIONAL_STRING,
+    bytes: OPTIONAL_INT,
+    created: OPTIONAL_BOOLEAN,
+    deleted: OPTIONAL_BOOLEAN,
+    has_more: OPTIONAL_BOOLEAN,
+    next_cursor: OPTIONAL_STRING,
     warnings: opt(arr(str())),
     warning: OPTIONAL_STRING,
-    truncated: OPTIONAL_BOOLEAN,
     read_only: OPTIONAL_BOOLEAN,
     saved_at: OPTIONAL_STRING,
     captured_at: OPTIONAL_STRING,
-    results: OPTIONAL_STRING,
     actions: opt(
       unsafe<Record<string, string>>({
         type: "object",
         patternProperties: { "^.*$": str() },
       })
     ),
-    writes: OPTIONAL_STRING,
-    paths: OPTIONAL_STRING,
-    ranges: OPTIONAL_STRING,
-    defaults: OPTIONAL_STRING,
+    rules: opt(
+      unsafe<Record<string, string>>({
+        type: "object",
+        patternProperties: { "^.*$": str() },
+      })
+    ),
   },
   { open: false }
 );
@@ -77,12 +69,13 @@ const NOTES_RESULT_SCHEMA = obj(
 const notesResultSchemaValidator = compile(NOTES_RESULT_SCHEMA);
 
 /** One canonical payload for native text and every programmatic caller. */
-export function noteResult(payload: unknown): AgentToolResult<unknown> {
+export function noteResult(
+  payload: unknown,
+  additionalWarning?: string
+): AgentToolResult<unknown> {
   if (!notesResultSchemaValidator.check(payload))
-    throw new Error(
-      "Notes returned invalid data. Read the note before retrying a write."
-    );
-  // Keep recovery warnings, but omit sharing and storage bookkeeping.
+    throw new Error("Invalid Notes result. Reread before retrying a write.");
+  // Keep access warnings, but omit redundant storage bookkeeping.
   const {
     read_only: _readOnly,
     warning,
@@ -90,27 +83,12 @@ export function noteResult(payload: unknown): AgentToolResult<unknown> {
     captured_at: _capturedAt,
     ...visible
   } = payload;
-  if (warning !== undefined)
-    visible.warnings = [...(visible.warnings ?? []), warning];
-  if (visible.file)
-    visible.file = {
-      path: visible.file.path,
-      ...(visible.file.content === undefined
-        ? {}
-        : { content: visible.file.content }),
-      ...(visible.file.append_only === undefined
-        ? {}
-        : { append_only: visible.file.append_only }),
-    };
-  if (visible.files)
-    visible.files = visible.files.map(
-      ({ path, matches, truncated, append_only }) => ({
-        path,
-        ...(matches === undefined ? {} : { matches }),
-        ...(truncated === undefined ? {} : { truncated }),
-        ...(append_only === undefined ? {} : { append_only }),
-      })
-    );
+  if (warning !== undefined || additionalWarning !== undefined)
+    visible.warnings = [
+      ...(visible.warnings ?? []),
+      ...(warning === undefined ? [] : [warning]),
+      ...(additionalWarning === undefined ? [] : [additionalWarning]),
+    ];
   return {
     content: [{ type: "text", text: JSON.stringify(visible) }],
     structuredContent: visible,

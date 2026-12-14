@@ -1,9 +1,9 @@
 import { join } from "node:path";
 
-import { getAgentDir } from "@earendil-works/pi-coding-agent";
-import type {
-  ExtensionAPI,
-  ExtensionContext,
+import {
+  type ExtensionAPI,
+  type ExtensionContext,
+  getAgentDir,
 } from "@earendil-works/pi-coding-agent";
 
 import { createNotesActivation } from "./activation.js";
@@ -27,30 +27,18 @@ export async function createNotesRuntime(pi: ExtensionAPI, store: NotesStore) {
   registerWindowRenderer(pi);
   registerCheckpointRenderer(pi);
   const dir = join(getAgentDir(), "notes-compaction");
-  const settingsPath = join(dir, "settings.json");
   const search = new HistorySearch(join(dir, "history-search.sqlite"));
   const lifecycle = new NotesLifecycle(pi, store);
   const checkpoints = new WindowCheckpoints((entries) =>
     lifecycle.windows.projectBranch(entries)
   );
   lifecycle.commitWindow = (ctx) => checkpoints.restore(ctx);
-  let refreshNested = () => {
-    /* empty */
-  };
-  let refreshTools = () => {
-    /* empty */
-  };
-  const activation = createNotesActivation(
-    pi,
-    store,
-    search,
-    lifecycle,
-    settingsPath,
-    () => {
-      refreshTools();
-      refreshNested();
-    }
-  );
+  let refreshNested = () => {};
+  let refreshTools = () => {};
+  const activation = createNotesActivation(pi, store, search, lifecycle, () => {
+    refreshTools();
+    refreshNested();
+  });
   const stopAdmission = pi.events.on(
     "pi-notes-compaction:custom-turn-admission:v1",
     (value) => {
@@ -59,14 +47,18 @@ export async function createNotesRuntime(pi: ExtensionAPI, store: NotesStore) {
         ctx: Parameters<NotesLifecycle["prepareCustomTurn"]>[0];
         preparation?: Promise<void>;
       };
-      if (request?.protocol === 1 && !request.preparation) {
-        activation.refreshActivation(request.ctx);
+      if (request?.protocol !== 1 || request.preparation) return;
+      activation.refreshActivation(request.ctx);
+      if (!request.ctx.isIdle()) return;
+      if (activation.available && checkpoints.needsRestore(request.ctx)) {
         request.preparation = (async () => {
-          if (activation.available && request.ctx.isIdle())
-            await checkpoints.restore(request.ctx);
+          await checkpoints.restore(request.ctx);
           await lifecycle.prepareCustomTurn(request.ctx);
         })();
+        return;
       }
+      const rollover = lifecycle.prepareCustomTurn(request.ctx);
+      if (rollover) request.preparation = rollover;
     }
   );
   const roles = createModelRoles(pi, activation, lifecycle);
@@ -76,7 +68,6 @@ export async function createNotesRuntime(pi: ExtensionAPI, store: NotesStore) {
   refreshNested = await registerNotesToolIntegrations(
     pi,
     lifecycle,
-    activation,
     toolRegistration
   );
   for (const tool of tools) pi.registerTool(tool);
@@ -92,14 +83,7 @@ export async function createNotesRuntime(pi: ExtensionAPI, store: NotesStore) {
     () => lifecycle.active && activation.settings.noteSaveMarkers,
     () => lifecycle.windows.current?.currentWindowId
   );
-  await registerNotesHooks(
-    pi,
-    activation,
-    lifecycle,
-    owner,
-    checkpoints,
-    markers
-  );
+  registerNotesHooks(pi, activation, lifecycle, owner, checkpoints, markers);
   const sessionPruning = new SessionPruning(
     pi,
     store,

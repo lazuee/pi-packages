@@ -1,15 +1,13 @@
 import {
   buildSessionProjection,
+  type CompactionEntryDraft,
   calculateContextTokens,
+  type ExtensionContext,
   estimateTokens,
   getLastAssistantUsage,
-} from "@earendil-works/pi-coding-agent";
-import type {
-  CompactionEntryDraft,
-  ExtensionContext,
-  SessionBeforeCompactEvent,
-  SessionBeforeCompactResult,
-  SessionEntry,
+  type SessionBeforeCompactEvent,
+  type SessionBeforeCompactResult,
+  type SessionEntry,
 } from "@earendil-works/pi-coding-agent";
 
 const MARKER = "pi-notes-compaction/window-checkpoint";
@@ -37,7 +35,7 @@ export class WindowCheckpoints {
 
   draft(entries: readonly SessionEntry[]): CompactionEntryDraft | undefined {
     const kept = this.project(entries);
-    const [first] = kept;
+    const first = kept[0];
     if (!first || first.id === entries[0]?.id) return;
     const previous = entries.findLast((entry) => entry.type === "compaction");
     if (previous?.firstKeptEntryId === first.id) return;
@@ -62,7 +60,7 @@ export class WindowCheckpoints {
     )
       return { cancel: true };
     const kept = this.project(event.branchEntries);
-    const { messages } = buildSessionProjection(kept);
+    const messages = buildSessionProjection(kept).messages;
     const usage = getLastAssistantUsage(kept);
     return {
       compaction: {
@@ -80,6 +78,12 @@ export class WindowCheckpoints {
   }
 
   /** Align restored sessions before Pi's first request-time structuredClone. */
+  needsRestore(ctx: ExtensionContext): boolean {
+    return Boolean(
+      this.draft(ctx.sessionManager.getBranch())?.firstKeptEntryId && ctx.model
+    );
+  }
+
   async restore(ctx: ExtensionContext): Promise<void> {
     const draft = this.draft(ctx.sessionManager.getBranch());
     if (!draft?.firstKeptEntryId || !ctx.model) return;

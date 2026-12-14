@@ -3,6 +3,7 @@ import { isDeepStrictEqual } from "node:util";
 import type {
   ExtensionAPI,
   ExtensionContext,
+  SessionEntry,
 } from "@earendil-works/pi-coding-agent";
 
 import {
@@ -14,20 +15,37 @@ import {
   parseContextAgentBinding,
 } from "./agent-identity.js";
 import { createAttachmentSharing } from "./attachment-sharing.js";
-import { bindingStartupEntries } from "./binding-startup.js";
 import type { NotesOwner } from "./bridge.js";
 import {
   CONTEXT_SHARING_AVAILABLE,
   CONTEXT_SHARING_REQUEST,
+  type ContextFamilyBindingOptions,
+  type ContextRouter,
+  type ContextSharingService,
+  type SavedSessionLoader,
+  type SharedContextRequest,
+  type SharedContextResult,
 } from "./context-sharing.js";
-import type {
-  ContextRouter,
-  ContextSharingService,
-  SavedSessionLoader,
-  SavedSessionLocator,
-  SharedContextRequest,
-  SharedContextResult,
-} from "./context-sharing.js";
+
+function bindingStartupEntries(
+  ctx: ExtensionContext,
+  options?: ContextFamilyBindingOptions
+): SessionEntry[] {
+  const entries = ctx.sessionManager.getEntries();
+  if (!options?.fork) return entries;
+  const id = options.fork.lastInheritedEntryId;
+  const boundary = entries.findIndex((entry) => entry.id === id);
+  if (
+    !ctx.sessionManager.getHeader()?.parentSession ||
+    typeof id !== "string" ||
+    !id ||
+    boundary < 0
+  )
+    throw new Error(
+      "Fork family binding requires an inherited entry boundary in a new native fork"
+    );
+  return entries.slice(boundary + 1);
+}
 
 export function registerContextSharingService(
   pi: ExtensionAPI,
@@ -46,7 +64,7 @@ export function registerContextSharingService(
   let savedSessionLoader: SavedSessionLoader | undefined;
   const describe: ContextSharingService["describe"] = (ctx) => {
     const storageMode = config.enabled(ctx);
-    if (!storageMode) return;
+    if (!storageMode) return undefined;
     const identity = contextAgentIdentity(ctx);
     // Saved attachment identities are immutable even after their writer retires.
     const storage = identity.storage ?? "session";
@@ -78,9 +96,7 @@ export function registerContextSharingService(
     protocol: 1,
     canCreateChild: (ctx) => config.shareSubagentContext(ctx),
     describe,
-    async verify() {
-      /* empty */
-    },
+    async verify() {},
     async createChild(ctx, options) {
       if (!service.canCreateChild(ctx))
         throw new Error(
@@ -178,8 +194,6 @@ export function registerContextSharingService(
         return false;
       };
       check();
-      if (binding.storage === "remote")
-        throw new Error("New shared agents require local Notes storage");
       // Auth can yield to input or a session switch; the live owner commits only while still fresh.
       if (!check()) pi.appendEntry(CONTEXT_AGENT_ENTRY, identity);
       return identity;
@@ -216,7 +230,7 @@ export function registerContextSharingService(
         throw new Error("Shared context request does not belong to this agent");
       if (request.encryptedArguments)
         throw new Error(
-          "Encrypted Remote arguments cannot execute against Local storage; use Code or Notebook history/notes with ordinary query/text"
+          "Local storage cannot read encrypted arguments. Use ordinary query/text in Code or Notebook."
         );
       return config.execute(ctx, request, signal);
     },
@@ -256,7 +270,7 @@ export function registerContextSharingService(
       describe(ctx);
       if (!router) {
         throw new Error(
-          "Cross-agent context requires an available context router"
+          "Cross-agent context requires an available context router. Request an accessible handoff."
         );
       }
       return router(ctx, request, signal);
@@ -264,14 +278,14 @@ export function registerContextSharingService(
     {
       loadSavedSession: Object.defineProperty(
         (
-          locator: SavedSessionLocator,
+          locator: import("./context-sharing.js").SavedSessionLocator,
           history: boolean,
           signal?: AbortSignal
         ) => {
           if (!savedSessionLoader)
             throw Object.assign(
               new Error(
-                "Saved context on that machine is unavailable. Request a handoff from its owner, or ask the user to reconnect the machine before retrying."
+                "Saved context unavailable on that machine. Request a handoff or ask the user to reconnect it."
               ),
               { code: "SAVED_SESSION_UNAVAILABLE" }
             );
@@ -282,8 +296,6 @@ export function registerContextSharingService(
           get: () => savedSessionLoader?.find?.bind(savedSessionLoader),
         }
       ),
-      requiresRemoteScope: (ctx: ExtensionContext) =>
-        router?.requiresRemoteScope?.(ctx) ?? false,
     }
   );
 }

@@ -1,5 +1,7 @@
-import { getSelectListTheme } from "@earendil-works/pi-coding-agent";
-import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
+import {
+  type ExtensionContext,
+  getSelectListTheme,
+} from "@earendil-works/pi-coding-agent";
 import {
   Key,
   SelectList,
@@ -12,7 +14,6 @@ import type { ModelRole } from "./model-role-config.js";
 
 function singleLine(value: string): string {
   return Array.from(value, (char) => {
-    // oxlint-disable-next-line unicorn/prefer-code-point
     const code = char.charCodeAt(0);
     return code < 32 || (code >= 127 && code <= 159) ? " " : char;
   }).join("");

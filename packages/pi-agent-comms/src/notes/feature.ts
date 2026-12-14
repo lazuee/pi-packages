@@ -1,4 +1,4 @@
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 
 import type {
   ExtensionAPI,
@@ -7,22 +7,25 @@ import type {
 } from "@earendil-works/pi-coding-agent";
 
 import type { CommsFeature } from "../guidance.js";
+import { commsSettingsPath } from "../settings-file.js";
 import type { OpenSettings } from "../settings-navigation.js";
-import type { NotesRuntime } from "./index.js";
+import { createNotesRuntime, type NotesRuntime } from "./index.js";
 import {
   admitSessionCleanup,
   previousCleanupFailure,
 } from "./session-pruning-exit.mjs";
 import { cleanupStatus } from "./session-pruning-state.mjs";
-import type { NotesSettingsOwner } from "./settings-command.js";
 import {
-  legacyNotesConfigured,
+  createNotesSettings,
+  type NotesSettingsOwner,
+} from "./settings-command.js";
+import {
   loadNotesSettings,
   modelIsActive,
-  notesSettingsPath,
+  type NotesSettings,
+  notesDataDir,
   writeSettings,
 } from "./settings.js";
-import type { NotesSettings } from "./settings.js";
 import type { NotesStore } from "./store.js";
 
 /** Dormant sessions need only settings; saved continuity still owns its history cuts. */
@@ -37,7 +40,6 @@ function hasSavedContinuity(ctx: ExtensionContext): boolean {
           "codex-context-note",
           "codex-context-note-snapshot",
           "codex-context-window",
-          "codex-context-tree-archive",
           "codex-note-save-marker",
         ].includes(entry.customType)
       );
@@ -95,22 +97,17 @@ export function createNotesFeature(
       process.kill(process.pid, "SIGTERM");
     }
     // Do not finish binding or start an initial prompt/tree while exiting.
-    await new Promise<never>(() => {
-      /* empty */
-    });
+    await new Promise<never>(() => {});
   };
   const ensureStore = () =>
     (storage ??= (async () => {
       const { NotesStore } = await import("./store.js");
       if (closed) throw new Error("Session changed; reopen Notes settings");
-      return (store = new NotesStore(
-        join(dirname(notesSettingsPath()), "notes.sqlite")
-      ));
+      return (store = new NotesStore(join(notesDataDir(), "notes.sqlite")));
     })());
   const ensure = (ctx: ExtensionContext): Promise<NotesRuntime> => {
     if (loading) return loading;
     loading = (async () => {
-      const { createNotesRuntime } = await import("./index.js");
       if (closed) throw new Error("Session changed; reopen Notes settings");
       runtime = await createNotesRuntime(pi, await ensureStore());
       if (closed) throw new Error("Session changed; reopen Notes settings");
@@ -132,7 +129,7 @@ export function createNotesFeature(
     },
     async save(value, ctx) {
       if (runtime) runtime.activation.save(value, ctx);
-      else writeSettings(notesSettingsPath(), value);
+      else writeSettings(value);
       settings = value;
       if (!runtime && modelIsActive(value, ctx.model)) await ensure(ctx);
     },
@@ -142,11 +139,10 @@ export function createNotesFeature(
     ctx: ExtensionCommandContext,
     initial: "notes" | "roles" = "notes"
   ) => {
-    const { createNotesSettings } = await import("./settings-command.js");
     return createNotesSettings(
       owner,
       await ensureStore(),
-      notesSettingsPath(),
+      commsSettingsPath(),
       Boolean(openSettings)
     )(ctx, initial);
   };
@@ -161,7 +157,7 @@ export function createNotesFeature(
     if (file) {
       try {
         const error = previousCleanupFailure(
-          cleanupStatus(file, dirname(notesSettingsPath())),
+          cleanupStatus(file, notesDataDir()),
           ctx.sessionManager.getSessionId()
         );
         if (error) ctx.ui.notify(error, "warning");
@@ -173,13 +169,8 @@ export function createNotesFeature(
       }
     }
     try {
-      settings = loadNotesSettings(ctx);
-      writeSettings(notesSettingsPath(), settings);
-      if (
-        modelIsActive(settings, ctx.model) ||
-        hasSavedContinuity(ctx) ||
-        legacyNotesConfigured(ctx)
-      )
+      settings = loadNotesSettings();
+      if (modelIsActive(settings, ctx.model) || hasSavedContinuity(ctx))
         await ensure(ctx);
     } catch (error) {
       ctx.ui.notify(
@@ -205,10 +196,29 @@ export function createNotesFeature(
     store?.close();
   });
   pi.registerCommand("notes", {
-    description: "Manage local notes and context rollover",
+    description: "Manage local notes, server storage, and context rollover",
     handler: async (args, ctx) => {
-      if (args.trim()) {
-        ctx.ui.notify("Use /notes to open settings.", "info");
+      const trimmed = args.trim();
+      const [subcommand, value] = trimmed.split(/\s+/);
+      if (subcommand === "storage") {
+        if (value === undefined && settings) {
+          ctx.ui.notify(`Notes storage: ${settings.storage}`, "info");
+          return;
+        }
+        if (value !== "local" && value !== "server") {
+          ctx.ui.notify("Usage: /notes storage <local|server>", "warning");
+          return;
+        }
+        const current = settings ?? loadNotesSettings();
+        await owner.save({ ...current, storage: value }, ctx);
+        ctx.ui.notify(`Notes storage set to ${value}.`, "info");
+        return;
+      }
+      if (trimmed) {
+        ctx.ui.notify(
+          "Use /notes to open settings, or /notes storage <local|server>.",
+          "info"
+        );
         return;
       }
       await routeSettings(ctx, "notes");
@@ -227,7 +237,6 @@ export function createNotesFeature(
   });
   return {
     enabled: () => runtime?.lifecycle.active ?? false,
-    gptPromptMode: () => runtime?.lifecycle.gptPromptMode() ?? false,
     async openSettings(ctx) {
       return open(ctx);
     },

@@ -7,8 +7,11 @@ import type {
 
 import type { NotesActivation } from "./activation.js";
 import type { NotesLifecycle } from "./lifecycle.js";
-import { readRoleConfig, roleConfigPath } from "./model-role-config.js";
-import type { RoleConfig } from "./model-role-config.js";
+import {
+  type RoleConfig,
+  readRoleConfig,
+  roleConfigPath,
+} from "./model-role-config.js";
 import { openModelRoleScreen } from "./model-role-screen.js";
 import { modelIsActive } from "./settings.js";
 import { selectedWindowRole } from "./window-message.js";
@@ -37,7 +40,7 @@ export function createModelRoles(
       config = { roles: [] };
       configError = error instanceof Error ? error.message : String(error);
     }
-    roleIdsChanged?.(config.roles.map((role) => role.id).toSorted());
+    roleIdsChanged?.(config.roles.map((role) => role.id).sort());
   };
   pi.on("before_agent_start", (event, ctx) => {
     activation.refreshActivation(ctx);
@@ -65,9 +68,7 @@ export function createModelRoles(
     const content = config.roles.length
       ? [
           heading,
-          lifecycle.gptPromptMode()
-            ? 'Roles set focus, not permissions. No approval needed to switch or continue in-scope work. Substantial next phase clearly fits another configured role better→SHOULD switch before starting. Small remainder, brief detour or no better fit→MAY stay. MUST save decisions, evidence paths and next step immediately before new_context({role:"name"}). Omit role→keep role.'
-            : 'Roles set your focus, not your permissions. You do not need approval to switch roles or continue work within your task. Before a substantial next phase, compare the configured role descriptions. You SHOULD switch if another role clearly fits the remaining work better. You MAY stay for a small remainder, a brief detour or when no role fits better. To switch, you MUST save the decision, evidence paths and next step immediately before calling new_context({role: "name"}). Omit role to keep it.',
+          'Roles set focus and clean cross-model handoffs, not permissions. No approval needed to switch or continue in-scope work. Substantial next phase fits another role better→SHOULD switch via new_context({role:"name"}) before starting; subagents MAY also switch roles in place on request. Small remainder/brief detour→MAY stay. MUST save decisions, evidence paths and next step before new_context({role:"name"}). Omit role→keep role.',
           ...config.roles.map((role) => `- ${role.id}: ${role.description}`),
         ].join("\n")
       : `${heading}\nNo roles available. Call new_context without role.`;
@@ -98,7 +99,7 @@ export function createModelRoles(
     const summary = event.messages.findIndex(
       (message) => message.role === "compactionSummary"
     );
-    if (summary === -1) return;
+    if (summary < 0) return;
     const previous = ctx.sessionManager
       .getBranch()
       .findLast(
@@ -129,29 +130,27 @@ export function createModelRoles(
   ): Promise<ModelRoleHandoff> {
     load();
     if (configError)
-      throw new Error(
-        "Roles are unavailable. Continue here and ask the user to check /roles."
-      );
+      throw new Error("Roles unavailable. Ask the user to check /roles.");
     const role = config.roles.find((candidate) => candidate.id === id);
     if (!role)
       throw new Error(
-        `Unknown role ${JSON.stringify(id)}. Use a configured role or omit role to keep your current role.`
+        `Unknown role ${JSON.stringify(id)}. Use a configured ID or omit role.`
       );
     const model = ctx.modelRegistry.find(role.provider, role.model);
     if (!model)
       throw new Error(
-        `Role ${id} is unavailable. Continue here and ask the user to check its model in /roles.`
+        `Role ${id} unavailable. Ask the user to check its model in /roles.`
       );
     if (!lifecycle.active || !modelIsActive(activation.settings, model))
       throw new Error(
-        `Notes must be active for this session and role ${id}. Ask the user to check /notes before switching.`
+        `Notes must be active here and for role ${id}. Ask the user to check /notes.`
       );
     const session = ctx.sessionManager.getSessionId();
     const source = ctx.model;
     const auth = await ctx.modelRegistry.getApiKeyAndHeaders(model);
     if (!auth.ok)
       throw new Error(
-        `Role ${id} has no usable provider access. Continue here and ask the user to check its login or API configuration.`
+        `Role ${id} has no provider access. Ask the user to check login or API settings.`
       );
     return {
       id,
@@ -166,15 +165,14 @@ export function createModelRoles(
           !modelIsActive(activation.settings, model)
         )
           throw new Error(
-            "The session or model settings changed. Continue here and request a new role handoff if still needed."
+            "Session or model changed. Request the role again if still needed."
           );
-        if (
-          (source?.provider !== model.provider || source?.id !== model.id) &&
-          !(await pi.setModel(model))
-        )
-          throw new Error(
-            `Could not start role ${id}. Check provider access in /roles and retry.`
-          );
+        if (source?.provider !== model.provider || source?.id !== model.id) {
+          if (!(await pi.setModel(model)))
+            throw new Error(
+              `Could not start role ${id}. Check provider access in /roles and retry.`
+            );
+        }
         pi.setThinkingLevel(role.reasoning);
       },
     };

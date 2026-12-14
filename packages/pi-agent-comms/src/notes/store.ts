@@ -2,12 +2,28 @@ import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, statSync } from "node:fs";
 import { dirname } from "node:path";
 
-import type { CachedResponse, LookupQuery } from "./bridge.js";
-import { queryKey } from "./bridge.js";
-import { PRUNING_OFF, pruningPolicy } from "./session-pruning-policy.js";
-import type { SessionPruningPolicy } from "./session-pruning-policy.js";
-import { openDatabase } from "./sqlite.mjs";
-import type { Database } from "./sqlite.mjs";
+import { type Database, openDatabase } from "./sqlite.mjs";
+
+export const HISTORY_WINDOWS = [0, 5, 10, 25] as const;
+export const CONVERSATION_DAYS = [0, 7, 30] as const;
+export interface SessionPruningPolicy {
+  windows: (typeof HISTORY_WINDOWS)[number];
+  days: (typeof CONVERSATION_DAYS)[number];
+}
+const PRUNING_OFF: SessionPruningPolicy = { windows: 0, days: 0 };
+export const RESTART_NOTICE =
+  "Memory savings take effect after restarting Pi. /reload is not sufficient.";
+function pruningPolicy(value: unknown): SessionPruningPolicy {
+  if (!value || typeof value !== "object")
+    throw new Error("Invalid pruning policy");
+  const policy = value as SessionPruningPolicy;
+  if (
+    !HISTORY_WINDOWS.includes(policy.windows) ||
+    !CONVERSATION_DAYS.includes(policy.days)
+  )
+    throw new Error("Invalid pruning policy");
+  return { windows: policy.windows, days: policy.days };
+}
 
 export interface SessionRef {
   id: string;
@@ -17,17 +33,9 @@ export interface NoteRevision {
   id: string;
   path: string;
   text: string;
-  mode: "replace" | "append";
+  mode: "replace" | "append" | "delete";
   createdAt: number;
   updatedAt: number;
-}
-interface CacheRow {
-  query_json: string;
-  bytes: Uint8Array;
-  source: string;
-  encoding: string;
-  fetched_at: number;
-  coverage: CachedResponse["coverage"];
 }
 
 /** One connection per extension process. Read-only access never creates a database or session. */
@@ -61,12 +69,6 @@ export class NotesStore {
 				created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL
 			);
 			CREATE INDEX IF NOT EXISTS notes_session ON notes(session_id);
-			CREATE TABLE IF NOT EXISTS remote_cache (
-				session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
-				query_key TEXT NOT NULL, query_json TEXT NOT NULL, source TEXT NOT NULL,
-				encoding TEXT NOT NULL, bytes BLOB NOT NULL, fetched_at INTEGER NOT NULL, coverage TEXT NOT NULL,
-				PRIMARY KEY(session_id, query_key, source)
-			);
 			PRAGMA user_version = 1;
 		`);
       this.db = db;
@@ -141,88 +143,7 @@ export class NotesStore {
         .get(threadId)?.file_path ?? undefined
     );
   }
-  cache(session: SessionRef, responses: readonly CachedResponse[]): void {
-    if (!responses.length) return;
-    for (const response of responses) {
-      if (
-        !(response.bytes instanceof Uint8Array) ||
-        !response.bytes.length ||
-        !response.source ||
-        !response.encoding ||
-        !Number.isFinite(response.fetchedAt) ||
-        !["complete", "partial", "unknown"].includes(response.coverage)
-      )
-        throw new Error("Remote lookup returned an invalid cache response");
-    }
-    const db = this.open(true)!;
-    db.transaction(() => {
-      this.record(db, session);
-      const insert = db.prepare(
-        "INSERT INTO remote_cache VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(session_id, query_key, source) DO UPDATE SET query_json = excluded.query_json, encoding = excluded.encoding, bytes = excluded.bytes, fetched_at = excluded.fetched_at, coverage = excluded.coverage"
-      );
-      for (const response of responses)
-        insert.run(
-          session.id,
-          queryKey(response.query),
-          JSON.stringify(response.query),
-          response.source,
-          response.encoding,
-          Buffer.from(response.bytes),
-          response.fetchedAt,
-          response.coverage
-        );
-    })();
-  }
-  cached(sessionIds: readonly string[], query: LookupQuery): CachedResponse[] {
-    const db = this.open();
-    if (!db) return [];
-    const rows = sessionIds.flatMap(
-      (id) =>
-        db
-          .prepare(
-            "SELECT * FROM remote_cache WHERE session_id = ? AND query_key = ?"
-          )
-          .all(id, queryKey(query)) as CacheRow[]
-    );
-    const latest = new Map<string, CachedResponse>();
-    for (const row of rows)
-      if (
-        !latest.has(row.source) ||
-        latest.get(row.source)!.fetchedAt < row.fetched_at
-      )
-        latest.set(row.source, {
-          query: JSON.parse(row.query_json) as LookupQuery,
-          bytes: new Uint8Array(row.bytes),
-          source: row.source,
-          encoding: row.encoding,
-          fetchedAt: row.fetched_at,
-          coverage: row.coverage,
-        });
-    return [...latest.values()];
-  }
-  cachedPaths(sessionIds: readonly string[]): string[] {
-    const db = this.open();
-    if (!db) return [];
-    const rows = sessionIds
-      .flatMap(
-        (id) =>
-          db
-            .prepare(
-              "SELECT query_json, fetched_at FROM remote_cache WHERE session_id = ? ORDER BY fetched_at DESC LIMIT 20"
-            )
-            .all(id) as { query_json: string; fetched_at: number }[]
-      )
-      .toSorted((a, b) => b.fetched_at - a.fetched_at);
-    return rows.flatMap((row) => {
-      const query = JSON.parse(row.query_json) as LookupQuery;
-      return query.namespace === "notes" &&
-        query.params["action"] === "read_file" &&
-        typeof query.params["path"] === "string"
-        ? [query.params["path"]]
-        : [];
-    });
-  }
-  status(): { sessions: number; revisions: number; cachedResponses: number } {
+  status(): { sessions: number; revisions: number } {
     const db = this.open();
     const count = (table: string) =>
       (
@@ -233,7 +154,6 @@ export class NotesStore {
     return {
       sessions: count("sessions"),
       revisions: count("notes"),
-      cachedResponses: count("remote_cache"),
     };
   }
   sessionFiles(): Record<string, string | null> {

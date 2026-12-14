@@ -2,11 +2,11 @@ import { randomUUID } from "node:crypto";
 
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import { getCurrentSystemMessage } from "@earendil-works/pi-ai";
-import { sessionEntryToContextMessages } from "@earendil-works/pi-coding-agent";
-import type {
-  CustomMessageEntryDraft,
-  ExtensionContext,
-  SessionEntry,
+import {
+  sessionEntryToContextMessages,
+  type CustomMessageEntryDraft,
+  type ExtensionContext,
+  type SessionEntry,
 } from "@earendil-works/pi-coding-agent";
 
 import type { NotesBridge, WindowIdentity } from "./bridge.js";
@@ -16,17 +16,15 @@ import {
   projectTailMessage,
   tailMessageKey,
 } from "./rollover-tail.js";
-import {
-  renderTaskBoundaryReminder,
-  taskBoundaryEligible,
-} from "./task-boundary.js";
 import { isWindowCheckpoint } from "./window-checkpoint.js";
 import {
   messageWindowDetails,
+  renderTaskBoundaryReminder,
+  taskBoundaryEligible,
   WINDOW_MESSAGE,
+  type WindowDetails,
   windowDetails,
 } from "./window-message.js";
-import type { WindowDetails } from "./window-message.js";
 
 export {
   registerWindowRenderer,
@@ -127,8 +125,7 @@ export class Windows {
   reminder(
     ctx: ExtensionContext,
     taskBoundaryReminder = 0,
-    checkpointReminder = true,
-    gpt = false
+    checkpointReminder = true
   ): CustomMessageEntryDraft | undefined {
     const { remainingTokens, contextWindow, remainingPercent } =
       this.remaining(ctx);
@@ -164,10 +161,11 @@ export class Windows {
       customType: WINDOW_MESSAGE,
       content:
         kind === "task-boundary"
-          ? renderTaskBoundaryReminder(remainingPercent, gpt)
-          : gpt
-            ? `<context_window_reminder>\n${kind === "urgent" ? "Urgent: " : ""}${remainingPercent}% context left; save checkpoint via notes→new_context ${kind === "urgent" ? "now, before other work" : "before continuing work"}.\n</context_window_reminder>`
-            : `<context_window_reminder>\n${kind === "urgent" ? "Urgent: " : ""}${remainingPercent}% context remaining. Save checkpoint with notes, then call new_context ${kind === "urgent" ? "now, before other work" : "before continuing work"}.\n</context_window_reminder>`,
+          ? renderTaskBoundaryReminder(
+              contextWindow - remainingTokens,
+              taskBoundaryReminder
+            )
+          : `<context_window_reminder>\n${kind === "urgent" ? "Urgent: " : ""}${remainingPercent}% context left; save checkpoint via notes→new_context ${kind === "urgent" ? "now, before other work" : "before continuing work"}.\n</context_window_reminder>`,
       display: true,
       details: {
         protocol: 1,
@@ -216,7 +214,7 @@ export class Windows {
         );
       });
       if (
-        summary === -1 ||
+        summary < 0 ||
         messages[0]?.role !== "system" ||
         !entry ||
         !details ||
@@ -224,7 +222,7 @@ export class Windows {
         hasIdentity
       )
         return [...messages];
-      const { timestamp } = messages[summary]!;
+      const timestamp = messages[summary]!.timestamp;
       if (
         this.restoredIdentity?.entryId !== entry.id ||
         this.restoredIdentity.timestamp !== timestamp ||
@@ -275,7 +273,6 @@ export class Windows {
         );
       if (details?.kind === "window" && details.trim) {
         boundary = i;
-        // oxlint-disable-next-line prefer-destructuring
         tail = details.tail;
       }
     }
@@ -325,7 +322,6 @@ export class Windows {
       const details = windowDetails(entries[i]!);
       if (details?.kind === "window" && details.trim) {
         boundary = i;
-        // oxlint-disable-next-line prefer-destructuring
         tail = details.tail;
         summarized = false;
       }

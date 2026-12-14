@@ -1,44 +1,57 @@
 import { randomUUID } from "node:crypto";
 
-import { buildSessionContext } from "@earendil-works/pi-coding-agent";
-import type {
-  ExtensionAPI,
-  ExtensionContext,
-  SessionEntry,
+import type { AgentMessage } from "@earendil-works/pi-agent-core";
+import {
+  buildSessionContext,
+  type ExtensionAPI,
+  type ExtensionContext,
+  type SessionEntry,
 } from "@earendil-works/pi-coding-agent";
-import type {
-  CODEX_CONTEXT_BRIEFING_TYPE,
-  CodexContextBriefing,
-  CodexContextBriefingHandler,
-} from "@howaboua/pi-codex-conversion/developer-messages";
+// An optional host projects the same durable records in inference, compaction and replay.
+const BRIEFING = "codex-context-briefing";
+const BRIEFING_CHANNEL = "@howaboua/pi-codex-conversion/context-briefings/v1";
 
-import { registerInferenceBriefing } from "./delivery.js";
+interface CodexContextBriefing {
+  protocol: 1;
+  id: string;
+  owner: string;
+  key: string;
+  content: string;
+}
 
-// Conversion projects this durable protocol in inference, compaction and native replay.
-const BRIEFING: typeof CODEX_CONTEXT_BRIEFING_TYPE = "codex-context-briefing";
+type CodexContextBriefingHandler = (
+  ctx: ExtensionContext,
+  windowId: string | undefined,
+  messages?: readonly AgentMessage[]
+) => Promise<void>;
+
+type BriefingRequest =
+  | { protocol: 1; action: "available"; available?: boolean }
+  | {
+      protocol: 1;
+      action: "record";
+      ctx: ExtensionContext;
+      windowId: string | undefined;
+      messages?: readonly AgentMessage[];
+      pending: Promise<void>[];
+    };
 
 export function registerContextBriefing(
   pi: ExtensionAPI,
-  name: string,
-  relevant: (ctx: ExtensionContext) => boolean,
   record: CodexContextBriefingHandler
 ) {
-  const hosted = registerInferenceBriefing(pi, record);
-  const warned = new Set<string>();
-  pi.on("context_with_system", async (event, ctx) => {
-    await hosted.ready;
-    if (hosted.hosted()) return;
-    if (
-      hosted.outdated &&
-      relevant(ctx) &&
-      !warned.has(ctx.sessionManager.getSessionId())
-    ) {
-      warned.add(ctx.sessionManager.getSessionId());
-      ctx.ui.notify(
-        `Update Codex Conversion and reload to preserve ${name} briefings through its context rollover and native replay. Native Pi briefings and other agent tools remain available.`,
-        "warning"
+  const unsubscribe = pi.events.on(BRIEFING_CHANNEL, (value) => {
+    const request = value as BriefingRequest | undefined;
+    if (request?.protocol === 1 && request.action === "record")
+      request.pending.push(
+        record(request.ctx, request.windowId, request.messages)
       );
-    }
+  });
+  pi.on("session_shutdown", unsubscribe);
+  pi.on("context_with_system", async (event, ctx) => {
+    const request: BriefingRequest = { protocol: 1, action: "available" };
+    pi.events.emit(BRIEFING_CHANNEL, request);
+    if (request.available === true) return;
     try {
       await record(ctx, undefined, event.messages);
       return { messages: projectNative(ctx, event.messages) };
@@ -68,9 +81,9 @@ export function contextBriefingWindow(
   return compaction > boundary
     ? branch[compaction]!.id
     : (windowId ??
-        (boundary === -1
-          ? undefined
-          : briefingIdentity(branch[boundary]!)?.currentWindowId) ??
+        (boundary >= 0
+          ? briefingIdentity(branch[boundary]!)?.currentWindowId
+          : undefined) ??
         ctx.sessionManager.getSessionId());
 }
 
@@ -84,7 +97,7 @@ export function hasContextRollover(ctx: ExtensionContext): boolean {
 /** Consume owner-authored identities without depending on an optional runtime. */
 function briefingIdentity(entry: SessionEntry) {
   if (entry.type !== "custom_message") return;
-  const { details } = entry;
+  const details = entry.details;
   if (!details || typeof details !== "object") return;
   let identity: unknown;
   if (
@@ -95,7 +108,7 @@ function briefingIdentity(entry: SessionEntry) {
     details.kind === "window" &&
     "identity" in details
   )
-    ({ identity } = details);
+    identity = details.identity;
   else if (
     entry.customType === "codex-context-window" &&
     "contextManagement" in details &&
@@ -182,10 +195,12 @@ function projectNative(
   });
   const reconstructed = buildSessionContext(entries).messages;
   const positions = new Map<string, number[]>();
-  for (const [index, message] of messages.entries()) {
+  messages.forEach((message, index) => {
     const key = messageKey(message);
-    positions.set(key, [...(positions.get(key) ?? []), index]);
-  }
+    const indices = positions.get(key) ?? [];
+    indices.push(index);
+    positions.set(key, indices);
+  });
   const insertions = new Map<number, NativeMessage[]>();
   let pending: NativeMessage[] = [];
   let last = messages[0]?.role === "system" ? 0 : -1;
@@ -206,13 +221,9 @@ function projectNative(
     }
   }
   insert(last + 1);
-  return [
-    ...messages.flatMap((message, index) => [
-      ...(insertions.get(index) ?? []),
-      message,
-    ]),
-    ...(insertions.get(messages.length) ?? []),
-  ];
+  return messages
+    .flatMap((message, index) => [...(insertions.get(index) ?? []), message])
+    .concat(insertions.get(messages.length) ?? []);
 }
 
 type NativeMessage = ReturnType<typeof buildSessionContext>["messages"][number];

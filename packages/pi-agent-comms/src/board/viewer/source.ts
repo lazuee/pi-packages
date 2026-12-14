@@ -21,7 +21,7 @@ export function parseSource(value: unknown): ViewSource {
   const databasePath = required("databasePath");
   if (!isAbsolute(folder) || !isAbsolute(databasePath))
     throw new Error("Viewer source paths must be absolute");
-  const { sessionName } = fields;
+  const sessionName = fields["sessionName"];
   if (sessionName !== null && typeof sessionName !== "string")
     throw new Error("Invalid viewer session name");
   return {
