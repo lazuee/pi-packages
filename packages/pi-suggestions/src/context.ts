@@ -22,6 +22,16 @@ interface ConversationTurn {
   text: string;
 }
 
+// Native usage entries advance Pi's leaf without changing the conversation.
+export function suggestionContextLeaf(
+  manager: ExtensionContext["sessionManager"]
+) {
+  let entry = manager.getLeafEntry();
+  while (entry?.type === "usage")
+    entry = entry.parentId ? manager.getEntry(entry.parentId) : undefined;
+  return entry?.id;
+}
+
 export interface ConversationSnapshot {
   window: string;
   turns: ConversationTurn[];
@@ -145,5 +155,5 @@ export function conversationUpdate(
         : {}),
       turns: turns.map(({ role, text }) => ({ role, text })),
     }
-  )}\n\nDraft the next request from the user to the assistant:`;
+  )}`;
 }

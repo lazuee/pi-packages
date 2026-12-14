@@ -1,11 +1,12 @@
 import { randomUUID } from "node:crypto";
 
-import { getSupportedThinkingLevels } from "@earendil-works/pi-ai";
-import type {
-  Api,
-  Message,
-  Model,
-  ModelThinkingLevel,
+import {
+  type Api,
+  type AssistantMessage,
+  getSupportedThinkingLevels,
+  type Message,
+  type Model,
+  type ModelThinkingLevel,
 } from "@earendil-works/pi-ai";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 
@@ -16,7 +17,7 @@ import type { ConversationSnapshot } from "./context.js";
 import { cleanupSessionResources } from "./session-resources.js";
 
 const instruction =
-  "Draft one concise next request from the user to the assistant. Output only the request.";
+  "Return only one concise draft of the user's next request to the assistant.";
 
 interface PredictionSession {
   id: string;
@@ -48,7 +49,7 @@ export class Predictions {
     if (previous) cleanupSessionResources(previous.id);
   }
 
-  sync(snapshot: ConversationSnapshot): void {
+  private sync(snapshot: ConversationSnapshot): void {
     const current = this.session;
     if (
       current &&
@@ -63,6 +64,7 @@ export class Predictions {
     selection: NonNullable<SuggestionConfig["model"]>,
     snapshot: ConversationSnapshot,
     signal: AbortSignal,
+    onUsage: (message: AssistantMessage) => void,
     useChatModelAsFallback = false,
     onFallback: (model: Model<Api> | undefined) => void = () => {
       /* empty */
@@ -90,7 +92,8 @@ export class Predictions {
           selection.reasoning,
           snapshot,
           instructions,
-          signal
+          signal,
+          onUsage
         );
         if (result && !signal.aborted) onFallback(undefined);
         return result;
@@ -140,7 +143,8 @@ export class Predictions {
       reasoning,
       snapshot,
       instructions,
-      signal
+      signal,
+      onUsage
     );
   }
 
@@ -150,7 +154,8 @@ export class Predictions {
     reasoning: ModelThinkingLevel,
     snapshot: ConversationSnapshot,
     instructions: string,
-    signal: AbortSignal
+    signal: AbortSignal,
+    onUsage: (message: AssistantMessage) => void
   ): Promise<{ text: string; commit(): void } | undefined> {
     if (signal.aborted) return undefined;
     const previous = this.session;
@@ -203,6 +208,7 @@ export class Predictions {
           throw new RequestFailedError();
         }
       })();
+      onUsage(reply);
       if (signal.aborted) return undefined;
       if (reply.stopReason === "error") throw new RequestFailedError();
       if (reply.stopReason === "aborted")

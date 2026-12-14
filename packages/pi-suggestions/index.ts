@@ -3,11 +3,16 @@ import type {
   ExtensionContext,
 } from "@earendil-works/pi-coding-agent";
 
-import { readConfig } from "./src/config.js";
-import type { SuggestionConfig } from "./src/config.js";
-import { conversationSnapshot, isHumanTui } from "./src/context.js";
-import { attachSuggestionEditor } from "./src/editor.js";
-import type { SuggestionEditorHandle } from "./src/editor.js";
+import { readConfig, type SuggestionConfig } from "./src/config.js";
+import {
+  conversationSnapshot,
+  isHumanTui,
+  suggestionContextLeaf,
+} from "./src/context.js";
+import {
+  attachSuggestionEditor,
+  type SuggestionEditorHandle,
+} from "./src/editor.js";
 import { Predictions } from "./src/prediction.js";
 import { showSettings } from "./src/settings.js";
 
@@ -17,6 +22,7 @@ export default function suggestions(pi: ExtensionAPI): void {
   let timer: ReturnType<typeof setTimeout> | undefined;
   let request: AbortController | undefined;
   let generation = 0;
+  let sessionLifetime = 0;
   let prompts = 0;
   let reportedFailure = false;
   let fallbackModel: string | undefined;
@@ -116,6 +122,7 @@ export default function suggestions(pi: ExtensionAPI): void {
     prompts = Math.max(0, prompts - 1);
   });
   pi.on("session_shutdown", () => {
+    sessionLifetime++;
     reset();
     editor?.dispose();
     editor = undefined;
@@ -127,12 +134,15 @@ export default function suggestions(pi: ExtensionAPI): void {
       reset();
       return;
     }
-    predictions.sync(conversationSnapshot(pi, ctx));
     if (event.aborted || !config.enabled || !config.model || !editor) return;
     const selection = config.model;
     const epoch = generation;
-    const sessionId = ctx.sessionManager.getSessionId();
-    const leaf = ctx.sessionManager.getLeafId();
+    const manager = ctx.sessionManager;
+    const sessionId = manager.getSessionId();
+    const lifetime = sessionLifetime;
+    const leaf = suggestionContextLeaf(manager);
+    // Context edits, including Notes window boundaries, append entries. Tree,
+    // session and compaction transitions also invalidate the generation.
     const eligible = () =>
       generation === epoch &&
       isHumanTui(pi, ctx) &&
@@ -141,8 +151,9 @@ export default function suggestions(pi: ExtensionAPI): void {
       ctx.isIdle() &&
       !ctx.hasPendingMessages() &&
       ctx.ui.getEditorText() === "" &&
-      ctx.sessionManager.getSessionId() === sessionId &&
-      ctx.sessionManager.getLeafId() === leaf;
+      ctx.sessionManager === manager &&
+      manager.getSessionId() === sessionId &&
+      suggestionContextLeaf(manager) === leaf;
     timer = setTimeout(() => {
       timer = undefined;
       void generate();
@@ -159,13 +170,43 @@ export default function suggestions(pi: ExtensionAPI): void {
       ]);
       try {
         const context = conversationSnapshot(pi, ctx);
-        predictions.sync(context);
         if (!context.ready) return;
         const result = await predictions.predict(
           ctx,
           selection,
           context,
           signal,
+          ({ api, provider, model, responseModel, usage }) => {
+            // A cancelled or discarded draft can still have used tokens.
+            if (
+              sessionLifetime !== lifetime ||
+              ctx.sessionManager !== manager ||
+              manager.getSessionId() !== sessionId ||
+              !(
+                usage.totalTokens ||
+                usage.input ||
+                usage.output ||
+                usage.cacheRead ||
+                usage.cacheWrite ||
+                usage.cost.total
+              )
+            )
+              return;
+            try {
+              pi.appendUsage({
+                kind: "suggestions",
+                provider,
+                model: responseModel ?? model,
+                usage,
+                note: `api: ${api}`,
+              });
+            } catch (error) {
+              ctx.ui.notify(
+                `Could not record Suggestions usage: ${String(error)}`,
+                "warning"
+              );
+            }
+          },
           config.useChatModelAsFallback,
           (model) => {
             const name = model ? `${model.provider}/${model.id}` : undefined;
@@ -179,16 +220,6 @@ export default function suggestions(pi: ExtensionAPI): void {
         );
         if (!eligible() || controller.signal.aborted) return;
         if (signal.aborted) throw new Error("Suggestion request timed out.");
-        const current = conversationSnapshot(pi, ctx);
-        predictions.sync(current);
-        if (
-          current.window !== context.window ||
-          current.turns.length !== context.turns.length ||
-          current.turns.some(
-            (turn, index) => turn.key !== context.turns[index]?.key
-          )
-        )
-          return;
         reportedFailure = false;
         if (result) {
           result.commit();

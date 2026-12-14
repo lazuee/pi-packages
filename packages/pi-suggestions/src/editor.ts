@@ -16,12 +16,8 @@ import type {
   TuiMouseEvent,
 } from "@earendil-works/pi-tui";
 
-// `Editor` still declares render as returning `string[]`, which the readonly
-// `Component` signature no longer satisfies, so render is stated separately.
 type DelegatedEditor = EditorComponent &
-  Omit<Partial<CustomEditor>, "render"> & {
-    render(width: number): readonly string[];
-  };
+  Partial<Omit<CustomEditor, keyof EditorComponent>>;
 type EditorFactory = NonNullable<
   ReturnType<ExtensionContext["ui"]["getEditorComponent"]>
 >;
