@@ -1,4 +1,5 @@
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 
 import type {
   ExtensionAPI,
@@ -7,32 +8,26 @@ import type {
 
 import { loadAskConfig } from "./ask/config.js";
 import { createSteerDelivery } from "./ask/delivery.js";
-import type { TryCodexDeveloperMessage } from "./ask/delivery.js";
 import {
   publishAskRequest,
   registerAskReplies,
 } from "./ask/extension-messages.js";
-import { isAskHelpInput, isSteeringAskInput } from "./ask/normalize.js";
+import { isAskDiscoveryInput, isSteeringAskInput } from "./ask/normalize.js";
 import { PENDING_ASK_ENTRY_TYPE, readPendingAsks } from "./ask/pending.js";
-import type { createAskTool } from "./ask/tool.js";
-import { createAskRuntime } from "./ask/tool.js";
+import { createAskRuntime, createAskTool } from "./ask/tool.js";
 
 export { createAskTool } from "./ask/tool.js";
 
-const PROMPTS_DIR = join(import.meta.dirname, "prompts");
+const PROMPTS_DIR = join(dirname(fileURLToPath(import.meta.url)), "prompts");
 const REALTIME_VOICE_PROMPT_CHANNEL =
   "@howaboua/pi-codex-conversion/realtime-voice-prompt/v1";
 const CODE_MODE_PACKAGE = "@howaboua/pi-codex-conversion";
 const CODE_MODE_MODULE = `${CODE_MODE_PACKAGE}/code-mode`;
-const DEVELOPER_MESSAGES_MODULE = `${CODE_MODE_PACKAGE}/developer-messages`;
 
 export default async function humanInTheLoop(pi: ExtensionAPI): Promise<void> {
-  const trySendCodexDeveloperMessage = await loadCodexDeveloperMessageSender();
-  let gpt = false;
   const askRuntime = createAskRuntime({
-    isGpt: () => gpt,
     onRequestChange: (change) => publishAskRequest(pi, change),
-    deliverSteer: createSteerDelivery(pi, trySendCodexDeveloperMessage),
+    deliverSteer: createSteerDelivery(pi),
     onBlockedChange: (state) => {
       pi.events.emit(REALTIME_VOICE_PROMPT_CHANNEL, {
         id: state.id,
@@ -57,26 +52,6 @@ export default async function humanInTheLoop(pi: ExtensionAPI): Promise<void> {
     );
   };
   pi.registerTool(ask);
-  try {
-    const { registerGptPromptMode } =
-      await import("@howaboua/pi-codex-conversion/prompt-mode");
-    registerGptPromptMode(pi, (active) => {
-      gpt = active;
-      return [ask];
-    });
-  } catch (error) {
-    if (
-      !(error instanceof Error) ||
-      !("code" in error) ||
-      ![
-        "ERR_MODULE_NOT_FOUND",
-        "MODULE_NOT_FOUND",
-        "ERR_PACKAGE_PATH_NOT_EXPORTED",
-      ].includes(String(error.code)) ||
-      !error.message.includes(CODE_MODE_PACKAGE)
-    )
-      throw error;
-  }
 
   await registerAskInCodeMode(pi, ask);
   pi.on("session_start", (_event, ctx) => restorePending(ctx));
@@ -93,23 +68,6 @@ export default async function humanInTheLoop(pi: ExtensionAPI): Promise<void> {
   });
 }
 
-async function loadCodexDeveloperMessageSender(): Promise<
-  TryCodexDeveloperMessage | undefined
-> {
-  try {
-    const { trySendCodexDeveloperMessage } =
-      await import("@howaboua/pi-codex-conversion/developer-messages");
-    return trySendCodexDeveloperMessage;
-  } catch (error) {
-    if (
-      isMissingCodexModule(error, DEVELOPER_MESSAGES_MODULE) ||
-      isUnavailableCodexSubpath(error, "developer-messages")
-    )
-      return undefined;
-    throw error;
-  }
-}
-
 async function registerAskInCodeMode(
   pi: ExtensionAPI,
   ask: ReturnType<typeof createAskTool>
@@ -120,8 +78,9 @@ async function registerAskInCodeMode(
     const registration = registerCodeModeExtensionTools(pi, () => [
       adaptToolForCodeMode(ask, {
         blocking: (input) =>
-          !isAskHelpInput(input) && !isSteeringAskInput(input),
-        discovery: "help",
+          !isAskDiscoveryInput(input) && !isSteeringAskInput(input),
+        discovery: "empty",
+        deferLoading: true,
       }),
     ]);
     pi.on("session_shutdown", () => registration.unregister());
@@ -129,10 +88,10 @@ async function registerAskInCodeMode(
     if (isMissingCodexModule(error, CODE_MODE_MODULE)) return;
     if (isOutdatedCodeModeExtension(error)) {
       throw new Error(
-        `Update ${CODE_MODE_PACKAGE} to 3.0.24 or newer to use Pi Ask with it`,
-        {
-          cause: error,
-        }
+        "Update " +
+          CODE_MODE_PACKAGE +
+          " to 3.0.24 or newer to use Pi Ask with it",
+        { cause: error }
       );
     }
     throw error;
@@ -158,23 +117,6 @@ function isMissingCodexModule(error: unknown, moduleName: string): boolean {
     missing === CODE_MODE_PACKAGE ||
     normalizedMissing === moduleName ||
     normalizedMissing?.endsWith(`/${moduleName}`) === true
-  );
-}
-
-function isUnavailableCodexSubpath(error: unknown, subpath: string): boolean {
-  if (
-    !error ||
-    typeof error !== "object" ||
-    !("code" in error) ||
-    !("message" in error) ||
-    typeof error.message !== "string"
-  )
-    return false;
-  return (
-    (error.code === "ERR_PACKAGE_PATH_NOT_EXPORTED" ||
-      error.code === "ERR_UNSUPPORTED_DIR_IMPORT") &&
-    error.message.includes(`Package subpath './${subpath}'`) &&
-    error.message.includes(CODE_MODE_PACKAGE)
   );
 }
 

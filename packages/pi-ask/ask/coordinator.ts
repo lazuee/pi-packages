@@ -4,8 +4,7 @@ import type { AskPrompt, AskResponse, PendingAsk } from "./contracts.js";
 import { normalizeResponses, summarizeResponses } from "./normalize.js";
 import type { PendingAskUpdate } from "./pending.js";
 import { askWithPiUi } from "./pi-ui.js";
-import { AskRequests } from "./requests.js";
-import type { RequestChange } from "./requests.js";
+import { AskRequests, type RequestChange } from "./requests.js";
 import { askInTui } from "./tui.js";
 
 type AskInComposer = (
@@ -31,8 +30,8 @@ interface PresentAskOptions {
 function steerResponse(prompts: AskPrompt[], responses: unknown): string {
   const normalized = normalizeResponses(prompts, responses);
   return normalized
-    ? `Response to your earlier ask:\n${summarizeResponses(prompts, normalized)}`
-    : `I dismissed your earlier ask: ${prompts.map((prompt) => prompt.title).join("; ")}`;
+    ? `Earlier ask response:\n${summarizeResponses(prompts, normalized)}`
+    : `User dismissed earlier ask: ${prompts.map((prompt) => prompt.title).join("; ")}`;
 }
 
 export function createAskCoordinator({
@@ -85,12 +84,8 @@ export function createAskCoordinator({
     };
     const result = presentationTail.then(run, run);
     presentationTail = result.then(
-      () => {
-        /* empty */
-      },
-      () => {
-        /* empty */
-      }
+      () => undefined,
+      () => undefined
     );
     return request.response;
   };
@@ -181,12 +176,7 @@ export function createAskCoordinator({
           if (requestGeneration !== generation || sessionAbort.signal.aborted)
             return;
           const message = notifyFailure(ctx, error);
-          if (
-            deliver(
-              ctx,
-              `The asynchronous ask failed before I could answer: ${message}`
-            )
-          ) {
+          if (deliver(ctx, `Steering ask failed before answer: ${message}`)) {
             const saved = close(ctx, request.id);
             requests.complete(
               request.id,

@@ -1,15 +1,15 @@
 import { defineTool } from "@earendil-works/pi-coding-agent";
-import { compile } from "@earendil-works/pi-schema";
-import type { Static } from "@earendil-works/pi-schema";
+import { compile, type Static } from "@earendil-works/pi-schema";
 import { Text } from "@earendil-works/pi-tui";
 
-import { AskParameters } from "./contracts.js";
-import type { AskPrompt } from "./contracts.js";
-import { createAskCoordinator } from "./coordinator.js";
-import type { AskCoordinatorOptions } from "./coordinator.js";
+import { AskParameters, type AskPrompt } from "./contracts.js";
+import {
+  type AskCoordinatorOptions,
+  createAskCoordinator,
+} from "./coordinator.js";
 import {
   askInputProblem,
-  isAskHelpInput,
+  isAskDiscoveryInput,
   isSteeringAskInput,
   normalizeAskInput,
   normalizeResponses,
@@ -32,7 +32,6 @@ type OnBlockedChange = (state: BlockedState) => void;
 
 interface AskToolOptions extends AskCoordinatorOptions {
   onBlockedChange?: OnBlockedChange;
-  isGpt?(): boolean;
 }
 
 export function createAskRuntime({
@@ -41,7 +40,6 @@ export function createAskRuntime({
   onBlockedChange,
   onPendingChange,
   onRequestChange,
-  isGpt = () => false,
 }: AskToolOptions = {}) {
   const coordinator = createAskCoordinator({
     ...(askInComposer ? { askInComposer } : {}),
@@ -61,9 +59,7 @@ export function createAskRuntime({
       const problem = askInputProblem(params);
       if (problem) throw new Error(problem);
       if (!askValidator.check(params))
-        throw new Error(
-          "Ask couldn't read these arguments. Call ask({}) for the supported format."
-        );
+        throw new Error("Invalid arguments. Call ask({}) for usage.");
       return params;
     },
     async execute(
@@ -73,33 +69,25 @@ export function createAskRuntime({
       _onUpdate,
       ctx
     ) {
-      if (isAskHelpInput(params)) {
+      if (isAskDiscoveryInput(params)) {
         return {
           content: [
             textContent(
-              (isGpt()
-                ? [
-                    'ask({prompts:[{title,body?,multiple?,choices?:[{label,description?}]}],delivery?:"wait"|"steer",handoff?:boolean})',
-                    "wait default; steer ONLY if reversible work remains; handoff→wait user action+state completion signal",
-                    "Review: finding→prompt+disposition choices; NEVER report first",
-                    "Auto Other/rephrase; no choices=free text; blank Other/rephrase→rephrase/follow up",
-                  ]
-                : [
-                    'ask({ prompts: [{ title, body?, multiple?, choices?: [{ label, description? }] }], delivery?: "wait"|"steer", handoff?: boolean })',
-                    "Omit delivery to wait; steer only while reversible work can continue. Handoffs wait for user action; state the completion signal",
-                    "For reviews, make each finding a prompt with disposition choices; do not report first",
-                    "Other/rephrase is automatic; omit choices for free text. Blank Other/rephrase means rephrase or follow up",
-                  ]
-              ).join("\n")
+              [
+                'ask({prompts:[{title,body?,multiple?,choices?:[{label,description?}]}],delivery?:"wait"|"steer",handoff?:boolean})',
+                "wait default; steer only while reversible work can continue. Handoff requires wait; state action+completion signal",
+                "Each review finding MUST go directly into a prompt with disposition choices",
+                "Auto Other/rephrase; no choices=free text; blank Other/rephrase→rephrase/follow up",
+              ].join("\n")
             ),
           ],
-          details: { kind: "help" },
+          details: { kind: "discovery" },
         };
       }
       const { delivery, handoff, prompts } = normalizeAskInput(params);
       if (prompts.length === 0) {
         throw new Error(
-          "Add at least one prompt with a non-empty title. Call ask({}) for the format."
+          "At least one prompt needs a non-empty title. Call ask({}) for usage."
         );
       }
       if (!askInComposer && !ctx.hasUI)
@@ -114,7 +102,7 @@ export function createAskRuntime({
         return {
           content: [
             textContent(
-              "Question queued. Continue working; the response will arrive as steering."
+              "Question queued. Continue working. Reply arrives as steering."
             ),
           ],
           details: { kind: "prompt", pending: true, id: toolCallId },
@@ -165,8 +153,8 @@ export function createAskRuntime({
       };
     },
     renderCall(args, theme, context) {
-      if (isAskHelpInput(args))
-        return new Text(theme.fg("toolTitle", theme.bold("ask help")), 0, 0);
+      if (isAskDiscoveryInput(args))
+        return new Text(theme.fg("toolTitle", theme.bold("ask usage")), 0, 0);
       const prompts =
         args && typeof args === "object" && "prompts" in args
           ? args.prompts

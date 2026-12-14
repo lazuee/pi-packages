@@ -44,7 +44,7 @@ function normalizePrompt(
   };
 }
 
-const ASK_FIELDS = ["help", "handoff", "prompts", "delivery"];
+const ASK_FIELDS = ["handoff", "prompts", "delivery"];
 const PROMPT_FIELDS = ["title", "body", "multiple", "choices"];
 const CHOICE_FIELDS = ["label", "description"];
 const CHOICE_SHAPE = "{ label, description? }";
@@ -57,7 +57,7 @@ function unknownField(
   const field = Object.keys(value).find((key) => !fields.includes(key));
   return field === undefined
     ? undefined
-    : `Ask doesn't recognise ${path}${field}. Use ${fields.join(", ")}; call ask({}) for the supported format.`;
+    : `Unknown field ${path}${field}. Valid: ${fields.join(", ")}. Call ask({}) for usage.`;
 }
 
 /** Why a tool call would lose input to normalization, so a misnamed field fails instead of vanishing. */
@@ -70,7 +70,7 @@ export function askInputProblem(params: unknown): string | undefined {
     if (!isRecord(prompt)) continue;
     const path = `prompts[${index}]`;
     const field = unknownField(prompt, PROMPT_FIELDS, `${path}.`);
-    if (field) return `${field}; choices: [${CHOICE_SHAPE}]`;
+    if (field) return `${field} Choices: [${CHOICE_SHAPE}]`;
     if (!Array.isArray(prompt["choices"])) continue;
     for (const [choiceIndex, choice] of prompt["choices"].entries()) {
       const choicePath = `${path}.choices[${choiceIndex}]`;
@@ -90,11 +90,13 @@ export function isSteeringAskInput(input: unknown): boolean {
   );
 }
 
-export function isAskHelpInput(input: unknown): boolean {
-  if (input === undefined) return true;
-  if (!isRecord(input) || Array.isArray(input)) return false;
-  const keys = Object.keys(input);
-  return keys.length === 0 || (keys.length === 1 && input["help"] === true);
+export function isAskDiscoveryInput(input: unknown): boolean {
+  return (
+    input === undefined ||
+    (isRecord(input) &&
+      !Array.isArray(input) &&
+      Object.keys(input).length === 0)
+  );
 }
 
 export function normalizeAskInput(params: unknown): {
@@ -129,7 +131,9 @@ export function normalizeResponses(
         ? response["selections"]
         : [];
     const selections = rawSelections.filter(
-      (selection): selection is string => typeof selection === "string"
+      (selection): selection is string => {
+        return typeof selection === "string";
+      }
     );
     const comment =
       isRecord(response) && typeof response["comment"] === "string"

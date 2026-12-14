@@ -24,7 +24,7 @@ export function loadAskConfig(path = askConfigPath()): AskConfig {
       writeFileSync(
         path,
         `${JSON.stringify(DEFAULT_CONFIG, null, 2)}\n`,
-        "utf-8"
+        "utf8"
       );
     } catch {
       // A read-only agent directory must not disable default prompt resources.
@@ -33,7 +33,7 @@ export function loadAskConfig(path = askConfigPath()): AskConfig {
   }
 
   try {
-    const raw = JSON.parse(readFileSync(path, "utf-8")) as Partial<AskConfig>;
+    const raw = JSON.parse(readFileSync(path, "utf8")) as Partial<AskConfig>;
     return {
       grill: typeof raw.grill === "boolean" ? raw.grill : DEFAULT_CONFIG.grill,
       fold: typeof raw.fold === "boolean" ? raw.fold : DEFAULT_CONFIG.fold,

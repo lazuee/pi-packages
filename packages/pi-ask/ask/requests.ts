@@ -88,7 +88,15 @@ export class AskRequests {
     this.onChange = onChange;
   }
 
-  open(request: AskRequest, signal?: AbortSignal) {
+  open(
+    request: AskRequest,
+    signal?: AbortSignal
+  ): {
+    response: Promise<unknown>;
+    signal: AbortSignal;
+    select(value: unknown): void;
+    fail(error: unknown): void;
+  } {
     if (this.requests.has(request.id))
       throw new Error("Ask is already pending");
     let resolve!: (response: unknown) => void;
@@ -166,11 +174,11 @@ export class AskRequests {
       if (!error || !entry.request.steering)
         this.onChange?.({ state: "closed", id });
       entry.finish(error ? { error } : { message: "Answer accepted" });
-    } catch (error_) {
+    } catch (failure) {
       entry.finish({
-        error: `Response received, but question state could not be saved: ${String(error_)}`,
+        error: `Response received, but question state could not be saved: ${String(failure)}`,
       });
-      throw error_;
+      throw failure;
     }
   }
 

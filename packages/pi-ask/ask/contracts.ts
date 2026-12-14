@@ -1,13 +1,12 @@
 import {
   arr,
   bool,
-  lit,
   obj,
   oneOf,
   opt,
+  type Static,
   str,
 } from "@earendil-works/pi-schema";
-import type { Static } from "@earendil-works/pi-schema";
 
 const ASK_DELIVERIES = ["wait", "steer"] as const;
 
@@ -31,7 +30,6 @@ const PromptSchema = obj(
 
 export const AskParameters = obj(
   {
-    help: opt({ ...lit(true), type: "boolean" }),
     handoff: opt(bool()),
     prompts: opt(arr(PromptSchema)),
     delivery: opt({ ...oneOf(ASK_DELIVERIES), type: "string" }),
