@@ -1,18 +1,22 @@
-import { defineTool } from "@earendil-works/pi-coding-agent";
-import type {
-  ExtensionAPI,
-  ExtensionContext,
+import {
+  defineTool,
+  type ExtensionAPI,
+  type ExtensionContext,
 } from "@earendil-works/pi-coding-agent";
 import { compile, obj, oneOf, opt, str } from "@earendil-works/pi-schema";
 
 import { deliver, feedbackMessage } from "./src/delivery.js";
 import type { ThreadSnapshot } from "./src/feedback.js";
-import { githubClient } from "./src/github.js";
-import type { RunSnapshot, WatchTarget, WorkflowRun } from "./src/github.js";
+import {
+  githubClient,
+  type RunSnapshot,
+  type WatchTarget,
+  type WorkflowRun,
+} from "./src/github.js";
 
 const WatchParameters = obj({
   action: opt({
-    ...oneOf(["help", "watch", "status", "cancel"]),
+    ...oneOf(["watch", "status", "cancel"]),
     type: "string",
   }),
   thread: opt(str()),
@@ -27,14 +31,9 @@ interface Watch {
   state: "watching" | "paused";
   nextCheck: number;
 }
-const MINUTE = 60_000;
-const AUTOMATIC_UPDATES =
-  "Updates arrive automatically; no polling or gh run watch needed";
-const HELP =
-  "watch:{action:'watch', thread:issue/PR URL | Actions run URL | owner/repo#123 | issue/PR number}. status:{action:'status'}. cancel:{action:'cancel', thread:reference}; omit thread to cancel all offline. Issues/runs check each minute; PRs after 7 minutes, then each minute. PRs notify on head commit changes and surface unresolved review threads, including existing ones; unchanged lists stay quiet. Conversation comments and standalone reviews notify on changes, excluding the authenticated gh user. PR watches stop on closure or merge; closed PRs return immediately. Issue watches continue. Runs follow the latest attempt, notify on completion and stop; completed runs return immediately. Metadata only, no comment bodies/logs. Cancellation/session switch/reload/shutdown ends watches. Failed checks pause; watch again to retry";
-
-const GPT_HELP =
-  "watch:{action:'watch',thread:issue/PR URL|Actions run URL|owner/repo#123|issue/PR number}; status:{action:'status'}; cancel:{action:'cancel',thread:reference}, omit thread=cancel all offline. Issues/runs:1min; PRs:7min then1min. PR head changes+unresolved review threads INCLUDING existing; unchanged=quiet. Conversation comments/standalone reviews notify changes EXCEPT authenticated gh user. PR closed/merged→stop; already closed→return. Issues continue. Runs latest attempt; completed→notify+stop; already completed→return. Metadata ONLY; NO comment bodies/logs. Cancel/session switch/reload/shutdown→end watches. Check failure→pause; retry→watch again";
+const MINUTE = 60000;
+const USAGE =
+  "Actions: watch, status, cancel. thread: issue/PR or Actions run URL, owner/repo#123, or issue/PR number in current repo. cancel without thread cancels all. Automatic updates: PR head changes, others' feedback, unresolved review threads, run completion. First PR check can take several minutes. Fetch bodies and logs separately. No polling or gh run watch needed. Stops on PR close, run completion or session exit. Check failure pauses; watch again to resume.";
 
 function runResult(
   run: WorkflowRun,
@@ -45,15 +44,10 @@ function runResult(
     }
   >
 ): string {
-  return `GitHub Actions: ${snapshot.conclusion} (attempt ${snapshot.attempt}) at ${run.url}. Read details with gh run view ${run.number} --repo ${run.repo}.`;
+  return `GitHub Actions: ${run.url} ${snapshot.conclusion} (attempt ${snapshot.attempt}). Details: gh run view ${run.number} --repo ${run.repo}`;
 }
 
 export default async function (pi: ExtensionAPI) {
-  let promptMode:
-    | {
-        readonly active: boolean;
-      }
-    | undefined;
   const watches = new Map<string, Watch>();
   let generation = 0;
   const clear = () => {
@@ -69,6 +63,7 @@ export default async function (pi: ExtensionAPI) {
 
   function schedule(watch: Watch, ctx: ExtensionContext, delay: number) {
     watch.nextCheck = Date.now() + delay;
+    // oxlint-disable-next-line typescript/no-misused-promises -- Polling catches failures, pauses the watch and reports recovery instructions.
     watch.timer = setTimeout(async () => {
       try {
         const client = githubClient(pi, ctx.cwd, watch.controller.signal);
@@ -88,26 +83,37 @@ export default async function (pi: ExtensionAPI) {
           watch.thread.kind === "pr"
             ? await client.prSnapshot(watch.thread)
             : undefined;
-        if (watch.controller.signal.aborted) return;
-        if (pr && pr.state !== "open") {
-          deliver(pi, `${watch.thread.url}: PR ${pr.state}. Watch stopped.`);
-          watches.delete(watch.thread.url);
-          watch.controller.abort();
-          return;
+        if (pr) {
+          if (watch.controller.signal.aborted) return;
+          if (pr.state !== "open") {
+            deliver(pi, `${watch.thread.url}: PR ${pr.state}. Watch stopped.`);
+            watches.delete(watch.thread.url);
+            watch.controller.abort();
+            return;
+          }
         }
         const seen = await client.snapshot(watch.thread);
         if (watch.controller.signal.aborted) return;
-        const headChange =
-          pr && watch.headSha && pr.headSha !== watch.headSha
-            ? { before: watch.headSha, after: pr.headSha }
-            : undefined;
         const conversationChanges = [...seen.conversation].filter(
           ([id, version]) => watch.seen.conversation.get(id) !== version
         ).length;
+        if (
+          [...seen.userNotices].some(
+            ([id, version]) => watch.seen.userNotices.get(id) !== version
+          )
+        )
+          ctx.ui.notify(
+            `Automated review reached a usage limit: ${watch.thread.url}`,
+            "warning"
+          );
         const reviewChanged = [...seen.unresolved].some(
           ([id, item]) =>
             watch.seen.unresolved.get(id)?.version !== item.version
         );
+        const headChange =
+          pr && watch.headSha && pr.headSha !== watch.headSha
+            ? { before: watch.headSha, after: pr.headSha }
+            : undefined;
         if (conversationChanges || reviewChanged || headChange)
           deliver(
             pi,
@@ -122,7 +128,7 @@ export default async function (pi: ExtensionAPI) {
         try {
           deliver(
             pi,
-            `GitHub watch paused: ${watch.thread.url}. Checking or notification delivery failed. Check gh auth status and access to the watched URL; call github_watch watch again to resume.`
+            `GitHub watch paused: ${watch.thread.url}. Check or delivery failed. Check gh auth status and URL access. Resume: github_watch watch`
           );
         } catch {
           /* UI remains available when turn delivery fails. */
@@ -143,42 +149,40 @@ export default async function (pi: ExtensionAPI) {
     parameters: WatchParameters,
     async execute(_id, args, signal, _update, ctx) {
       if (!checkParameters(args))
-        throw new Error(
-          "Invalid arguments; call github_watch with no arguments for help"
-        );
+        throw new Error("Invalid arguments. Call github_watch({}) for usage.");
       const result = (text: string) => ({
         content: [{ type: "text" as const, text }],
         details: {},
       });
-      const action = args.action ?? "help";
-      if (action === "help")
-        return result(promptMode?.active ? GPT_HELP : HELP);
+      const { action } = args;
+      if (action === undefined) {
+        if (args.thread !== undefined)
+          throw new Error(
+            "Specify watch or cancel with thread. Call github_watch({}) for usage."
+          );
+        return result(USAGE);
+      }
       if (action === "status") {
         if (!watches.size) return result("No active watches.");
-        const current = [...watches.values()];
-        const lines = current.map(
+        const lines = [...watches.values()].map(
           (w) =>
             `${w.thread.url} ${w.state}${w.state === "watching" ? `; next check ${new Date(w.nextCheck).toISOString().slice(0, 16)}Z` : "; watch again to resume"}`
         );
-        if (current.some((w) => w.state === "watching"))
-          lines.push(AUTOMATIC_UPDATES);
         return result(lines.join("\n"));
       }
       if (action === "cancel" && !args.thread?.trim()) {
         clear();
-        return result("OK");
+        return result("All watches cancelled.");
       }
       if (!args.thread?.trim())
         throw new Error(
-          "Supply thread: an issue/PR or Actions run URL, owner/repo#123, or an issue/PR number."
+          "thread required: issue/PR or Actions run URL, owner/repo#123, or issue/PR number."
         );
       const epoch = generation;
       const client = githubClient(pi, ctx.cwd, signal);
       const thread = await client.resolve(args.thread);
       if (generation !== epoch)
-        throw new Error(
-          "Session changed. Start the watch in the current session."
-        );
+        throw new Error("Session changed. Retry in the current session.");
       const previous = watches.get(thread.url);
       if (action === "cancel") {
         if (previous) {
@@ -191,9 +195,10 @@ export default async function (pi: ExtensionAPI) {
         );
       }
       if (previous?.state === "watching")
-        return result(`${thread.url}: already watching. ${AUTOMATIC_UPDATES}`);
+        return result(`${thread.url}: already watching`);
       let seen: ThreadSnapshot = {
         conversation: new Map(),
+        userNotices: new Map(),
         unresolved: new Map(),
       };
       const runSnapshot =
@@ -203,11 +208,9 @@ export default async function (pi: ExtensionAPI) {
       if (thread.kind !== "run" && (!pr || pr.state === "open"))
         seen = await client.snapshot(thread);
       if (generation !== epoch || signal?.aborted)
-        throw new Error(
-          "Watch setup interrupted. Retry in the current session."
-        );
+        throw new Error("Watch setup interrupted. Retry in this session.");
       if (watches.get(thread.url)?.state === "watching")
-        return result(`${thread.url}: already watching. ${AUTOMATIC_UPDATES}`);
+        return result(`${thread.url}: already watching`);
       previous?.controller.abort();
       if (pr && pr.state !== "open") {
         watches.delete(thread.url);
@@ -215,16 +218,17 @@ export default async function (pi: ExtensionAPI) {
       }
       if (thread.kind === "run" && runSnapshot?.completed) {
         watches.delete(thread.url);
-        return result(`${runResult(thread, runSnapshot)} No watch started.`);
+        return result(`No watch started. ${runResult(thread, runSnapshot)}`);
       }
       const watch: Watch = {
         thread,
+        headSha: previous?.headSha ?? pr?.headSha,
         // Baseline conversation history, but surface existing unresolved threads on the first check.
         seen: previous?.seen ?? {
           conversation: seen.conversation,
+          userNotices: seen.userNotices,
           unresolved: new Map(),
         },
-        headSha: previous?.headSha ?? pr?.headSha,
         controller: new AbortController(),
         state: "watching",
         nextCheck: 0,
@@ -232,34 +236,17 @@ export default async function (pi: ExtensionAPI) {
       watches.set(thread.url, watch);
       schedule(watch, ctx, thread.kind === "pr" ? 7 * MINUTE : MINUTE);
       return result(
-        `${thread.url}: watching; first check ${new Date(watch.nextCheck).toISOString().slice(0, 16)}Z. ${AUTOMATIC_UPDATES}`
+        `${thread.url}: watching; first check ${new Date(watch.nextCheck).toISOString().slice(0, 16)}Z`
       );
     },
   });
   pi.registerTool(tool);
   try {
-    const module = "@howaboua/pi-codex-conversion/prompt-mode";
-    const { registerGptPromptMode } = await import(module);
-    promptMode = registerGptPromptMode(pi, () => [tool]);
-  } catch (error) {
-    if (
-      !(error instanceof Error) ||
-      !("code" in error) ||
-      ![
-        "ERR_MODULE_NOT_FOUND",
-        "MODULE_NOT_FOUND",
-        "ERR_PACKAGE_PATH_NOT_EXPORTED",
-      ].includes(String(error.code)) ||
-      !error.message.includes("@howaboua/pi-codex-conversion")
-    )
-      throw error;
-  }
-  try {
     const { adaptToolForCodeMode, registerCodeModeExtensionTools } =
       await import("@howaboua/pi-codex-conversion/code-mode");
     const registration = registerCodeModeExtensionTools(pi, () => [
       adaptToolForCodeMode(tool, {
-        discovery: "help",
+        discovery: "empty",
         deferLoading: true,
       }),
     ]);
